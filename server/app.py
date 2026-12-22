@@ -163,6 +163,7 @@ class Shell:
 
 
 SHELLS = {}
+WORKSPACE_LOCK = threading.Lock()
 MAX_SHELLS = 6
 SHELL_IDLE_SECONDS = 900
 SHELL_LOCK = threading.Lock()
@@ -280,6 +281,12 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/agent/ping":
                 self.ping_agent(query)
                 return
+            if route == "/api/dirs":
+                self.list_dirs(query)
+                return
+            if route == "/api/agent/models":
+                self.list_models(query)
+                return
             if route == "/api/agent/which":
                 binary = (query.get("binary", [""])[0] or "").strip()
                 resolved = shutil.which(binary) if binary else None
@@ -389,6 +396,18 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/agent/cli":
                 self.run_cli(payload)
                 return
+            if route == "/api/workspace":
+                target = Path(payload.get("path", "")).expanduser().resolve()
+                if not target.is_dir():
+                    self.send_json({"error": "not a directory"}, 400)
+                    return
+                with WORKSPACE_LOCK:
+                    globals()["WORKSPACE"] = target
+                self.send_json({"root": str(target)})
+                return
+            if route == "/api/project":
+                self.create_project(payload)
+                return
             if route == "/api/workspace/reset":
                 if WORKSPACE.exists():
                     shutil.rmtree(WORKSPACE)
@@ -401,9 +420,59 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             self.send_json({"error": f"{type(exc).__name__}: {exc}"}, 500)
 
+    def list_dirs(self, query: dict) -> None:
+        raw = (query.get("path", [""])[0] or "").strip()
+        base = Path(raw).expanduser().resolve() if raw else Path.home().resolve()
+        if not base.is_dir():
+            self.send_json({"error": "not a directory"}, 200)
+            return
+        entries = []
+        try:
+            for child in sorted(base.iterdir(), key=lambda item: item.name.lower()):
+                if child.name.startswith("."):
+                    continue
+                if child.is_dir():
+                    entries.append({"name": child.name, "path": str(child)})
+        except PermissionError:
+            self.send_json({"error": "permission denied"}, 200)
+            return
+        self.send_json({"path": str(base), "parent": str(base.parent), "dirs": entries[:500]})
+
+    def create_project(self, payload: dict) -> None:
+        name = (payload.get("name", "") or "").strip().strip("/") or "project"
+        rel = (payload.get("path", "") or name).strip().strip("/")
+        try:
+            root = safe_path(rel)
+        except ValueError as exc:
+            self.send_json({"error": str(exc)}, 400)
+            return
+        if root.exists() and any(root.iterdir()):
+            self.send_json({"error": "folder already has files"}, 409)
+            return
+        (root / "src").mkdir(parents=True, exist_ok=True)
+        module = re.sub(r"[^a-z0-9_]", "_", name.lower()) or "project"
+        (root / "lyn.json").write_text(json.dumps({
+            "name": module,
+            "version": "0.1.0",
+            "entry": "src/main.lyn",
+            "targets": ["aarch64-linux-android"],
+            "modules": ["src"],
+        }, indent=2) + "\n")
+        (root / "src" / "main.lyn").write_text(
+            "// " + module + " · Lyn project scaffold\n"
+            "use core::log\n\n"
+            "pub fn main(args: &[str]) -> i32 {\n"
+            "    log::info(\"hello from " + module + "\")\n"
+            "    return 0\n"
+            "}\n"
+        )
+        (root / "README.md").write_text(f"# {module}\n\nLyn project created in Excode.\n")
+        self.send_json({"ok": True, "path": str(root.relative_to(WORKSPACE)), "entry": str((root / "src" / "main.lyn").relative_to(WORKSPACE))})
+
     def ping_agent(self, query: dict) -> None:
         url = (query.get("url", [""])[0] or "").strip()
         unix_path = (query.get("unix", [""])[0] or "").strip()
+        key = (query.get("key", [""])[0] or "").strip()
         if unix_path:
             if not os.path.exists(unix_path):
                 self.send_json({"error": "socket file does not exist"}, 200)
@@ -425,6 +494,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": "url must be http(s)"}, 200)
             return
         request = urllib.request.Request(url, method="GET")
+        if key:
+            request.add_header("Authorization", f"Bearer {key}")
         try:
             with urllib.request.urlopen(request, timeout=15) as response:
                 self.send_json({"status": response.status})
@@ -432,6 +503,27 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"status": exc.code})
         except Exception as exc:  # noqa: BLE001
             self.send_json({"error": f"{type(exc).__name__}: {exc}"})
+
+    def list_models(self, query: dict) -> None:
+        base = (query.get("url", [""])[0] or "").rstrip("/")
+        key = (query.get("key", [""])[0] or "").strip()
+        if not base.startswith("http"):
+            self.send_json({"error": "endpoint must be http(s)"}, 200)
+            return
+        request = urllib.request.Request(f"{base}/models", method="GET")
+        if key:
+            request.add_header("Authorization", f"Bearer {key}")
+        try:
+            with urllib.request.urlopen(request, timeout=25) as response:
+                payload = json.loads(response.read().decode("utf-8", "replace"))
+            items = payload.get("data") if isinstance(payload, dict) else None
+            models = [item.get("id") for item in items or [] if isinstance(item, dict) and item.get("id")]
+            self.send_json({"models": models[:400]})
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:300]
+            self.send_json({"error": f"HTTP {exc.code}: {detail}"}, 200)
+        except Exception as exc:  # noqa: BLE001
+            self.send_json({"error": f"{type(exc).__name__}: {exc}"}, 200)
 
     def proxy_chat(self, payload: dict) -> None:
         endpoint = (payload.get("endpoint") or "").rstrip("/")
@@ -450,7 +542,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
         self.end_headers()
+        self.close_connection = True
         try:
             with urllib.request.urlopen(request, timeout=120) as upstream:
                 for raw in upstream:

@@ -596,13 +596,22 @@ function quickTile(agent, selected, onSelect) {
 
 const AGENTS = [
   { id: "exelyn", name: "Exelyn Agent", meta: "built-in · zero setup", icon: "i-terminal", brand: "exelyn", type: "engine", binary: "exelyn", transport: "acp", sub: "Exelyn engine · ACP over stdio, NDJSON headless, remote server" },
+  { id: "nvidia", name: "NVIDIA NIM", meta: "REST / SSE · integrate.api.nvidia.com", icon: "i-sparkle", type: "api", endpoint: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.3-70b-instruct", key: "", sub: "OpenAI-compatible chat completions hosted by NVIDIA NIM" },
+  { id: "openrouter", name: "OpenRouter", meta: "REST / SSE · any routed model", icon: "i-globe", type: "api", endpoint: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4.6", key: "", sub: "OpenAI-compatible gateway · one key for many models" },
+  { id: "groq", name: "Groq", meta: "REST / SSE · low latency", icon: "i-globe", type: "api", endpoint: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", key: "", sub: "OpenAI-compatible endpoint served by Groq" },
+  { id: "openai", name: "OpenAI", meta: "REST / SSE · api.openai.com", icon: "i-globe", type: "api", endpoint: "https://api.openai.com/v1", model: "gpt-4o-mini", key: "", sub: "OpenAI-compatible chat completions" },
+  { id: "deepseek", name: "DeepSeek", meta: "REST / SSE · chat and reasoner", icon: "i-globe", type: "api", endpoint: "https://api.deepseek.com/v1", model: "deepseek-chat", key: "", sub: "OpenAI-compatible endpoint served by DeepSeek" },
+  { id: "mistral", name: "Mistral", meta: "REST / SSE · large and small", icon: "i-globe", type: "api", endpoint: "https://api.mistral.ai/v1", model: "mistral-large-latest", key: "", sub: "OpenAI-compatible endpoint served by Mistral" },
+  { id: "xai", name: "xAI", meta: "REST / SSE · grok", icon: "i-globe", type: "api", endpoint: "https://api.x.ai/v1", model: "grok-3-mini", key: "", sub: "OpenAI-compatible endpoint served by xAI" },
+  { id: "ollama", name: "Ollama (local)", meta: "REST / SSE · 127.0.0.1:11434", icon: "i-cpu", type: "api", endpoint: "http://127.0.0.1:11434/v1", model: "llama3.2", key: "", keyless: true, sub: "Local OpenAI-compatible server, no key required" },
+  { id: "custom-api", name: "Custom endpoint", meta: "any OpenAI-compatible URL", icon: "i-globe", type: "api", endpoint: "", model: "", key: "", sub: "Point Excode at any OpenAI-compatible base URL" },
   { id: "opencode", name: "OpenCode", meta: "local CLI · exelyn shell", icon: "i-terminal", brand: "opencode", type: "cli", binary: "opencode", sub: "Open source CLI agent · runs inside Exelyn Shell" },
   { id: "claude", name: "Claude Code", meta: "local CLI · exelyn shell", icon: "i-terminal", brand: "claude", type: "cli", binary: "claude", sub: "Anthropic CLI agent · runs inside Exelyn Shell" },
   { id: "gemini", name: "Gemini CLI", meta: "local CLI · exelyn shell", icon: "i-terminal", brand: "gemini", type: "cli", binary: "gemini", sub: "Google CLI agent · runs inside Exelyn Shell" },
-  { id: "openai", name: "OpenAI-compatible", meta: "REST / SSE · OpenRouter · Groq · Ollama", icon: "i-globe", type: "api", endpoint: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4.6", key: "", sub: "Custom API endpoint · OpenAI-compatible chat completions" },
   { id: "socket", name: "Local socket agent", meta: "HTTP / Unix socket · 127.0.0.1", icon: "i-cpu", type: "socket", socket: "/run/excode/agent.sock", sub: "Local socket · HTTP over a Unix domain socket" },
   { id: "custom", name: "Custom CLI binary", meta: "any binary on PATH", icon: "i-terminal", type: "cli", binary: "my-agent", sub: "Custom CLI · any binary resolvable on PATH" },
 ];
+
 
 const FOLDERS = [
   { id: "excode", name: "~/excode", meta: "core · android · preview" },
@@ -674,10 +683,8 @@ function selectAgentById(id) {
   renderAgents();
   renderQuickSheets();
   $("#sheet-agent").hidden = true;
-  if (onb.configReturn) {
-    renderAgentConfig();
-    $("#sheet-agent-config").hidden = false;
-  }
+  renderAgentConfig();
+  $("#sheet-agent-config").hidden = false;
 }
 
 function renderQuickSheets() {
@@ -701,29 +708,68 @@ function renderAgents() {
         paintAgentRow();
         renderAgents();
         $("#sheet-agent").hidden = true;
-        if (onb.configReturn) {
-          renderAgentConfig();
-          $("#sheet-agent-config").hidden = false;
-        }
+        renderAgentConfig();
+        $("#sheet-agent-config").hidden = false;
       }),
     );
   });
 }
 
-function renderFolders() {
+let browsePath = null;
+
+async function renderFolders(path) {
   const host = $("#folder-list");
+  const label = $("#folder-path");
   host.replaceChildren();
-  FOLDERS.forEach((folder, index) => {
-    host.append(
-      pickRow(folder, onb.folder === index, () => {
-        onb.folder = index;
-        $("#folder-name").textContent = folder.name;
-        $("#folder-meta").textContent = folder.meta;
-        renderFolders();
-        $("#sheet-folder").hidden = true;
-      }),
-    );
-  });
+  label.textContent = "loading…";
+
+  let data;
+  try {
+    const res = await fetch(`/api/dirs${path ? `?path=${encodeURIComponent(path)}` : ""}`);
+    data = await res.json();
+  } catch (err) {
+    label.textContent = err.message;
+    return;
+  }
+  if (data.error) {
+    label.textContent = data.error;
+    return;
+  }
+
+  browsePath = data.path;
+  label.textContent = data.path;
+
+  const row = (name, meta, onPick, isCurrent) => {
+    const button = el("button", `pickrow${isCurrent ? " is-selected" : ""}`);
+    button.type = "button";
+    const logo = el("span", "pickrow-logo");
+    logo.append(icon("i-folder", 15));
+    const body = el("span", "pickrow-body");
+    body.append(el("span", "pickrow-name", name));
+    if (meta) body.append(el("span", "pickrow-meta", meta));
+    button.append(logo, body);
+    button.addEventListener("click", onPick);
+    host.append(button);
+  };
+
+  row("..", "parent", () => renderFolders(data.parent));
+  data.dirs.forEach((dir) => row(dir.name, dir.path, () => renderFolders(dir.path)));
+  if (!data.dirs.length) host.append(el("p", "pickrow-empty", "No subfolders"));
+}
+
+async function useFolder() {
+  if (!browsePath) return;
+  const res = await fetch("/api/workspace", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: browsePath }),
+  }).then((r) => r.json());
+  if (res.error) return toast(res.error, true);
+  $("#sheet-folder").hidden = true;
+  $("#folder-name").textContent = res.root;
+  await window.Excode.loadTree();
+  window.Excode.setPane("explorer");
+  toast(`Workspace: ${res.root}`);
 }
 
 /* ── Configure agent sheet ─────────────────────────────────────────────────── */
@@ -873,11 +919,49 @@ function renderAgentConfig() {
     endpoint.addEventListener("input", () => { agent.endpoint = endpoint.value; });
     host.append(configField("Endpoint", "BASE URL", endpoint));
 
-    host.append(configField("API Key", "SECRET", secretInput(agent)));
+    host.append(configField("API Key", agent.keyless ? "NOT REQUIRED" : "STORED ON THIS DEVICE", secretInput(agent)));
 
     const model = textInput(agent.model, "model name", true);
+    model.setAttribute("list", "agent-model-list");
     model.addEventListener("input", () => { agent.model = model.value; });
-    host.append(configField("Model", "MODEL ID", model));
+    const modelField = configField("Model", "MODEL ID", model);
+
+    const list = el("datalist");
+    list.id = "agent-model-list";
+    modelField.append(list);
+
+    const load = el("button", "excode-inline-btn", "Load models from endpoint");
+    load.type = "button";
+    load.addEventListener("click", async () => {
+      const base = (agent.endpoint || "").replace(/\/$/, "");
+      if (!base) return toast("Set the endpoint first", true);
+      load.textContent = "Loading…";
+      try {
+        const res = await fetch(`/api/agent/models?url=${encodeURIComponent(base)}&key=${encodeURIComponent(agent.key || "")}`);
+        const body = await res.json();
+        if (body.error) throw new Error(body.error);
+        list.replaceChildren(...body.models.map((id) => {
+          const option = document.createElement("option");
+          option.value = id;
+          return option;
+        }));
+        load.textContent = `${body.models.length} models · pick one`;
+        if (!agent.model && body.models.length) {
+          agent.model = body.models[0];
+          model.value = agent.model;
+        }
+      } catch (err) {
+        load.textContent = "Load models from endpoint";
+        toast(err.message, true);
+      }
+    });
+    modelField.append(load);
+    host.append(modelField);
+
+    const note = el("div", "excode-config-note");
+    note.append(el("span", "excode-status-dot"));
+    note.append(el("span", null, "The key stays in this device's storage and is sent only to the endpoint above."));
+    host.append(note);
     return;
   }
 
@@ -931,14 +1015,21 @@ function wireOnboarding() {
     renderAgents();
     $("#sheet-agent").hidden = false;
   });
-  $("#folder-picker").addEventListener("click", () => {
-    renderFolders();
+  $("#folder-picker").addEventListener("click", async () => {
     $("#sheet-folder").hidden = false;
+    const state = await fetch("/api/state").then((r) => r.json()).catch(() => ({}));
+    await renderFolders(state.root);
   });
-  $("#open-folder").addEventListener("click", () => {
-    renderFolders();
+  $("#open-folder").addEventListener("click", async () => {
     $("#sheet-folder").hidden = false;
+    const state = await fetch("/api/state").then((r) => r.json()).catch(() => ({}));
+    await renderFolders(state.root);
   });
+  $("#folder-up").addEventListener("click", () => {
+    const parent = browsePath ? browsePath.replace(/\/[^/]+$/, "") || "/" : null;
+    renderFolders(parent);
+  });
+  $("#folder-use").addEventListener("click", useFolder);
   $("#open-shell").addEventListener("click", () => {
     window.Excode.setPane("shell");
   });
@@ -955,6 +1046,15 @@ function wireOnboarding() {
   });
   $("#agent-save").addEventListener("click", () => {
     const agent = AGENTS[onb.agent] || {};
+    if (agent.type === "api") {
+      if (!/^https?:\/\/.+/.test(agent.endpoint || "")) return toast("Endpoint must be an http(s) base URL", true);
+      const local = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(agent.endpoint || "");
+      if (!agent.keyless && !local && !(agent.key || "").trim()) return toast("Paste the API key for this provider", true);
+      if (!(agent.model || "").trim()) return toast("Pick a model id", true);
+    }
+    if ((agent.type === "cli" || agent.type === "engine") && !(agent.binary || "").trim()) {
+      return toast("Set the binary to run", true);
+    }
     const config = {
       id: agent.id,
       name: agent.name || "Agent",
@@ -1005,12 +1105,26 @@ function wireOnboarding() {
     location.hash = "";
     location.reload();
   });
-  $("#new-lyn").addEventListener("click", () => {
-    window.Excode.openFile("core/lyn/src/main.lyn");
+  $("#new-lyn").addEventListener("click", async () => {
+    const name = await window.Excode.ask({ title: "New Lyn project", label: "PROJECT NAME", value: "app", confirm: "Create" });
+    if (!name) return;
+    const res = await fetch("/api/project", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }).then((r) => r.json());
+    if (res.error) return toast(res.error, true);
+    await window.Excode.loadTree();
+    window.Excode.openFile(res.entry);
+    toast(`Created ${res.path}`);
   });
 }
 
 /* ── Boot ──────────────────────────────────────────────────────────────────── */
+
+fetch("/api/state").then((r) => r.json()).then((data) => {
+  if (data.root) $("#folder-name").textContent = data.root;
+}).catch(() => {});
 
 renderTemplates();
 renderProviders();

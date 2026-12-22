@@ -402,11 +402,17 @@
         <div>
           <div class="eyebrow"><span class="eyebrow-dot"></span>LOCAL WORKSPACE</div>
           <h2 class="sheet-title">Project folder</h2>
-          <p class="sheet-sub">Internal storage · /data/data/com.exelyn.excode/files/home</p>
+          <p class="sheet-sub" id="folder-path">local storage</p>
         </div>
         <button class="headbtn" type="button" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-x"/></svg></button>
       </div>
-      <div class="sheet-body"><div class="picklist" id="folder-list"></div></div>
+      <div class="sheet-body">
+        <div class="picklist" id="folder-list"></div>
+        <div class="sheet-actions">
+          <button class="excode-navbtn is-secondary" type="button" id="folder-up">Parent folder</button>
+          <button class="excode-navbtn" type="button" id="folder-use">Use this folder</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -438,6 +444,33 @@
         <div class="sheet-actions">
           <button class="excode-navbtn is-secondary" type="button" id="agent-test">Test connection</button>
           <button class="excode-navbtn" type="button" id="agent-save">Save agent</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sheet" id="sheet-ask" hidden>
+    <div class="sheet-scrim" data-close></div>
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-dot"></span>WORKSPACE</div>
+          <h2 class="sheet-title" id="ask-title">New file</h2>
+        </div>
+        <button class="headbtn" type="button" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="sheet-body">
+        <div class="config-fields">
+          <div class="excode-config-field">
+            <div class="excode-config-label-row">
+              <label for="ask-input" id="ask-label">PATH</label>
+            </div>
+            <input id="ask-input" class="excode-config-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          </div>
+        </div>
+        <div class="sheet-actions">
+          <button class="excode-navbtn is-secondary" type="button" data-close>Cancel</button>
+          <button class="excode-navbtn" type="button" id="ask-confirm">Create</button>
         </div>
       </div>
     </div>

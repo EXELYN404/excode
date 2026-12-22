@@ -1034,7 +1034,7 @@ button.statusitem:active { background: var(--bg-hover); }
 /* ── Settings sheet (distro & toolchain) ───────────────────────────────────── */
 
 .sheet {
-  position: absolute;
+  position: fixed;
   inset: 0;
   z-index: 60;
   display: flex;
@@ -1050,7 +1050,7 @@ button.statusitem:active { background: var(--bg-hover); }
 
 .sheet-panel {
   position: relative;
-  max-height: 84%;
+  max-height: min(84%, 84vh);
   display: flex;
   flex-direction: column;
   background: #090909;
@@ -1060,12 +1060,16 @@ button.statusitem:active { background: var(--bg-hover); }
 }
 
 .sheet-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   padding: 16px 16px 12px;
   border-bottom: 1px solid #1c1c1c;
+  background: #090909;
 }
 
 .eyebrow {
@@ -2223,3 +2227,38 @@ button.statusitem:active { background: var(--bg-hover); }
 .treemenu-item:active { background: #ffffff1c; }
 
 .panelhead-title { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--fg-subtle); }
+
+/* ── Agent proposals ──────────────────────────────────────────────────────── */
+
+.apply-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.apply-title { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-subtle); }
+.apply-card { border: 1px solid #232323; border-radius: 10px; background: #0d0d0d; overflow: hidden; }
+.apply-card.is-accepted { border-color: #2f5f38; }
+.apply-card.is-rejected { opacity: .55; }
+.apply-head { display: flex; align-items: center; gap: 7px; padding: 8px 10px; border-bottom: 1px solid #1b1b1b; }
+.apply-path { font: 11.5px var(--font-mono); color: var(--fg-default); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apply-stat { font: 10.5px var(--font-mono); color: var(--fg-subtle); }
+.apply-preview {
+  margin: 0; padding: 8px 10px; max-height: 150px; overflow: auto;
+  font: 10.5px/1.5 var(--font-mono); color: #a9a9a9; white-space: pre;
+}
+.apply-actions { display: flex; gap: 8px; justify-content: flex-end; padding: 8px 10px; border-top: 1px solid #1b1b1b; }
+.apply-accept, .apply-reject {
+  min-height: 34px; padding: 0 16px; border-radius: 8px; font: 600 12px var(--font-sans); cursor: pointer;
+}
+.apply-accept { border: 1px solid #2f6b3a; background: #14301b; color: #9fe8ae; }
+.apply-reject { border: 1px solid #2c2c2c; background: #141414; color: var(--fg-muted); }
+.apply-done { font-size: 11.5px; color: var(--fg-subtle); }
+.excode-inline-btn {
+  margin-top: 7px; padding: 8px 10px; border-radius: 8px; border: 1px solid #2a2a2a;
+  background: #101010; color: var(--fg-default); font: 600 11.5px var(--font-sans); cursor: pointer;
+}
+.excode-inline-btn:active { background: #191919; }
+.pickrow-empty { padding: 14px 12px; font-size: 12px; color: var(--fg-subtle); }
+
+#ask-input {
+  width: 100%; padding: 11px 13px; border-radius: 9px; border: 1px solid #262626;
+  background: #0c0c0c; color: var(--fg-default); font: 13px var(--font-mono); outline: none;
+}
+#ask-input:focus { border-color: #3a3a3a; }
+#sheet-ask .excode-config-label-row label { font-size: 10px; color: #777; text-transform: uppercase; letter-spacing: 1px; font-weight: 700; }

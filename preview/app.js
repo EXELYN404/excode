@@ -108,17 +108,62 @@ function closeTreeMenu() {
   $("#treemenu")?.remove();
 }
 
+function ask(options) {
+  return new Promise((resolve) => {
+    const sheet = $("#sheet-ask");
+    $("#ask-title").textContent = options.title || "New file";
+    $("#ask-label").textContent = options.label || "PATH";
+    const input = $("#ask-input");
+    input.value = options.value || "";
+    input.placeholder = options.placeholder || "";
+    const confirm = $("#ask-confirm");
+    confirm.textContent = options.confirm || "Create";
+    sheet.hidden = false;
+    setTimeout(() => {
+      input.focus();
+      const dot = input.value.lastIndexOf(".");
+      const cut = input.value.lastIndexOf("/") + 1;
+      if (dot > cut) input.setSelectionRange(cut, dot);
+      else input.select();
+    }, 60);
+
+    const finish = (value) => {
+      sheet.hidden = true;
+      input.blur();
+      confirm.removeEventListener("click", onConfirm);
+      input.removeEventListener("keydown", onKey);
+      sheet.querySelectorAll("[data-close]").forEach((node) => node.removeEventListener("click", onCancel));
+      resolve(value);
+    };
+    const onConfirm = () => finish(input.value.trim() || null);
+    const onCancel = () => finish(null);
+    const onKey = (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        onConfirm();
+      }
+    };
+    confirm.addEventListener("click", onConfirm);
+    input.addEventListener("keydown", onKey);
+    sheet.querySelectorAll("[data-close]").forEach((node) => node.addEventListener("click", onCancel));
+  });
+}
+
+const LYN_SCAFFOLD = `// ${""}\nmodule main\n\nfn main() -> Int {\n    println("hello from Lyn")\n    return 0\n}\n`;
+
 async function createFile(base) {
-  const name = prompt("New file path", base ? `${base}/` : "");
+  const name = await ask({ title: "New file", label: "PATH", value: base ? `${base}/` : "", confirm: "Create" });
   if (!name) return;
-  const res = await apiPost("/api/newfile", { path: name, content: "" });
+  const seed = name.endsWith(".lyn") ? LYN_SCAFFOLD.replace("// ", `// ${name.split("/").pop()}`) : "";
+  const res = await apiPost("/api/newfile", { path: name, content: seed });
+  if (res.error === "exists") return openFile(name);
   if (res.error) return toast(res.error, true);
   await loadTree();
   openFile(name);
 }
 
 async function renamePath(path) {
-  const to = prompt("Rename to", path);
+  const to = await ask({ title: "Rename", label: "NEW PATH", value: path, confirm: "Rename" });
   if (!to || to === path) return;
   const res = await apiPost("/api/rename", { path, to });
   if (res.error) return toast(res.error, true);
@@ -135,7 +180,13 @@ async function renamePath(path) {
 }
 
 async function deletePath(path, isDir) {
-  if (!confirm(`Delete ${path}?`)) return;
+  const answer = await ask({
+    title: `Delete ${isDir ? "folder" : "file"}`,
+    label: path,
+    value: path,
+    confirm: "Delete",
+  });
+  if (answer !== path) return;
   const res = await apiPost("/api/delete", { path });
   if (res.error) return toast(res.error, true);
   delete DOCS[path];
@@ -152,6 +203,7 @@ async function loadTree() {
   try {
     const res = await apiGet("/api/tree");
     if (res.error) throw new Error(res.error);
+    if (res.root) state.root = res.root;
     TREE = adopt(res.tree || [], TREE);
   } catch (err) {
     toast(`Workspace unavailable: ${err.message}`, true);
@@ -190,6 +242,7 @@ const state = {
   agentConfigured: false,
   agentLabel: "no agent configured",
   history: [],
+  root: "",
 };
 
 function islandCards() {
@@ -603,6 +656,8 @@ function buildKeys() {
   SYM_KEYS.forEach((symbol) => {
     const key = el("button", "key is-sym", symbol);
     key.type = "button";
+    key.dataset.key = symbol;
+    key.setAttribute("aria-label", symbol);
     key.addEventListener("mousedown", (e) => e.preventDefault());
     key.addEventListener("click", () => press("symbol", symbol));
     sym.append(key);
@@ -817,6 +872,26 @@ async function stopShell() {
   }
 }
 
+document.addEventListener("click", (event) => {
+  const closer = event.target.closest("[data-close]");
+  if (!closer) return;
+  const sheet = closer.closest(".sheet");
+  if (!sheet || sheet.id === "sheet-ask") return;
+  if (sheet.id === "sheet") window.ExcodeSettings?.close();
+  else sheet.hidden = true;
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  const open = [...document.querySelectorAll(".sheet")].filter((sheet) => !sheet.hidden);
+  if (!open.length) return;
+  event.preventDefault();
+  const top = open[open.length - 1];
+  if (top.id === "sheet") window.ExcodeSettings?.close();
+  else if (top.id === "sheet-ask") return;
+  else top.hidden = true;
+});
+
 window.addEventListener("pagehide", () => {
   if (!shellId) return;
   navigator.sendBeacon("/api/shell/stop", JSON.stringify({ id: shellId }));
@@ -958,6 +1033,105 @@ function noticeTurn(text) {
   thread.scrollTop = thread.scrollHeight;
 }
 
+function workspaceContext() {
+  const active = state.active ? `Open file: ${state.active}` : "No file open";
+  const rows = [];
+  const walk = (nodes, depth) => nodes.forEach((node) => {
+    if (rows.length > 60) return;
+    rows.push(`${"  ".repeat(depth)}${node.name}${node.dir ? "/" : ""}`);
+    if (node.dir && node.open && node.children) walk(node.children, depth + 1);
+  });
+  walk(TREE, 0);
+  return `${active}\nWorkspace root: ${state.root || "workspace"}\nTree:\n${rows.join("\n")}`;
+}
+
+const BLOCK_LANGS = { html: "index.html", css: "styles.css", js: "app.js", lyn: "main.lyn", json: "config.json", md: "NOTES.md" };
+
+function parseBlocks(text) {
+  const blocks = [];
+  const re = /```([^\n]*)\n([\s\S]*?)```/g;
+  let match;
+  while ((match = re.exec(text))) {
+    const info = (match[1] || "").trim();
+    const parts = info.split(/\s+/).filter(Boolean);
+    let lang = "";
+    let file = "";
+    parts.forEach((part) => {
+      if (part.includes("/") || part.includes(".")) file = part;
+      else lang = part;
+    });
+    blocks.push({ lang, file, code: match[2] });
+  }
+  return blocks;
+}
+
+function countDiff(before, after) {
+  const oldLines = new Set((before || "").split("\n"));
+  const newLines = new Set(after.split("\n"));
+  let added = 0;
+  let removed = 0;
+  after.split("\n").forEach((line) => { if (!oldLines.has(line)) added += 1; });
+  (before || "").split("\n").forEach((line) => { if (!newLines.has(line)) removed += 1; });
+  return { added, removed };
+}
+
+async function renderApplyCards(body, text) {
+  const blocks = parseBlocks(text).filter((block) => block.code.trim());
+  if (!blocks.length) return;
+  const wrap = el("div", "apply-list");
+  wrap.append(el("div", "apply-title", "Proposed changes"));
+
+  for (const block of blocks) {
+    const target = block.file || BLOCK_LANGS[block.lang] || "snippet.txt";
+    const card = el("div", "apply-card");
+    const head = el("div", "apply-head");
+    head.append(icon("i-file-code", 12));
+    head.append(el("span", "apply-path", target));
+
+    let before = "";
+    try {
+      const res = await apiGet("/api/file", { path: target });
+      before = res.error ? "" : res.content;
+    } catch (err) {
+      before = "";
+    }
+    const { added, removed } = countDiff(before, block.code);
+    head.append(el("span", "apply-stat", before ? `+${added} −${removed}` : `new · ${block.code.split("\n").length} lines`));
+    card.append(head);
+
+    const preview = el("pre", "apply-preview");
+    preview.textContent = block.code.split("\n").slice(0, 14).join("\n") + (block.code.split("\n").length > 14 ? "\n…" : "");
+    card.append(preview);
+
+    const actions = el("div", "apply-actions");
+    const accept = el("button", "apply-accept", "Accept");
+    accept.type = "button";
+    const reject = el("button", "apply-reject", "Reject");
+    reject.type = "button";
+    actions.append(reject, accept);
+    card.append(actions);
+
+    reject.addEventListener("click", () => {
+      card.classList.add("is-rejected");
+      actions.replaceChildren(el("span", "apply-done", "Rejected"));
+    });
+    accept.addEventListener("click", async () => {
+      const res = await apiPost("/api/file", { path: target, content: block.code });
+      if (res.error) return toast(res.error, true);
+      DOCS[target] = block.code;
+      state.dirty.delete(target);
+      actions.replaceChildren(el("span", "apply-done", `Written · ${target}`));
+      card.classList.add("is-accepted");
+      await loadTree();
+      toast(`Applied ${target}`);
+    });
+
+    wrap.append(card);
+  }
+  body.after(wrap);
+  thread.scrollTop = thread.scrollHeight;
+}
+
 async function streamApi(cfg, prompt, body) {
   state.history.push({ role: "user", content: prompt });
   const res = await fetch("/api/agent/chat", {
@@ -968,7 +1142,16 @@ async function streamApi(cfg, prompt, body) {
       key: cfg.key,
       model: cfg.model,
       messages: [
-        { role: "system", content: `You are ${cfg.name}, running inside Excode on this device. Answer concisely and prefer concrete edits.` },
+        {
+          role: "system",
+          content: [
+            `You are ${cfg.name}, the coding agent inside Excode on this device.`,
+            "Answer with complete files in fenced blocks. Put the relative path in the fence info, for example ```html src/index.html.",
+            "Prefer a small number of complete files over fragments. Never invent shell output.",
+            "Workspace context:",
+            workspaceContext(),
+          ].join("\n"),
+        },
         ...state.history,
       ],
     }),
@@ -1005,6 +1188,7 @@ async function streamApi(cfg, prompt, body) {
   }
   state.history.push({ role: "assistant", content: answer });
   if (!answer) body.textContent = "The endpoint returned no content.";
+  else await renderApplyCards(body, answer);
 }
 
 async function runCliAgent(cfg, prompt, body) {
@@ -1012,8 +1196,10 @@ async function runCliAgent(cfg, prompt, body) {
   const res = await apiPost("/api/agent/cli", { binary: cfg.binary, args });
   if (res.error) throw new Error(res.error);
   const pre = el("pre", "msg-pre");
-  pre.textContent = [res.stdout, res.stderr].filter(Boolean).join("\n") || `exited with status ${res.status}`;
+  const text = [res.stdout, res.stderr].filter(Boolean).join("\n");
+  pre.textContent = text || `exited with status ${res.status}`;
   body.replaceChildren(pre);
+  if (res.stdout) await renderApplyCards(body, res.stdout);
 }
 
 async function callSocketAgent(cfg, prompt, body) {
@@ -1025,6 +1211,16 @@ async function callSocketAgent(cfg, prompt, body) {
   const pre = el("pre", "msg-pre");
   pre.textContent = res.body || `HTTP ${res.status}`;
   body.replaceChildren(pre);
+}
+
+function explainAgentError(message) {
+  if (/HTTP 40[13]/.test(message)) {
+    return `the provider refused this key (${message.slice(0, 60)}). Check that the key has API access enabled, or pick another model.`;
+  }
+  if (/HTTP 404/.test(message)) return `the endpoint or model was not found (${message.slice(0, 60)}).`;
+  if (/HTTP 410/.test(message)) return `that model was retired by the provider (${message.slice(0, 60)}). Pick another model.`;
+  if (/HTTP 429/.test(message)) return "the provider is rate limiting this key. Wait a moment and send again.";
+  return message;
 }
 
 async function sendMessage() {
@@ -1049,7 +1245,7 @@ async function sendMessage() {
   } catch (err) {
     body.classList.remove("is-streaming");
     body.classList.add("is-notice");
-    body.textContent = `${cfg.name}: ${err.message}`;
+    body.textContent = `${cfg.name}: ${explainAgentError(err.message)}`;
   }
   body.classList.remove("is-streaming");
 }
@@ -1168,3 +1364,6 @@ document.fonts.ready.then(() => {
 window.addEventListener("resize", () => {
   if (!completions.hidden) placeCompletions();
 });
+
+window.Excode = window.Excode || {};
+window.Excode.ask = ask;
