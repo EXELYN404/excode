@@ -1,3 +1,29 @@
+# EXCODE v1.0.0 — Android
+
+First Android release of EXCODE, rebuilt on the Lyn core engine.
+
+## Package
+- `excode-1.0.0-arm64-v8a.apk`, signed with the Exelyn Research release key
+- Application id `com.exelyn.excode`, minimum Android 8.0 (API 26), target API 35
+
+## Feature surface
+- Full-height workspace tabs: Explorer, Editor, Shell, Agent
+- Extra keys bar docked above the keyboard
+- Lyn language support: `.lyn` registration, highlighting, completion, snippets
+- Integrated PTY shell into the Exelyn userspace
+- Universal agent panel with one-tap presets and diff review (Accept / Reject)
+- Userspace and toolchain manager
+
+## Engine
+- Lyn core over a local Unix socket: `fs`, `buffer`, `syntax`, `pty`, `agent`, `distro`
+- Agent transports: ACP stdio, CLI NDJSON, REST/SSE, Unix socket
+
+## Installation
+Download the APK from the release, then install it on the device. The build is
+arm64 only.
+
+---
+
 # EXCODE v0.1.4
 
 EXCODE v0.1.4 Linux release.

@@ -1,0 +1,50 @@
+// EXCODE Core Engine — bootstrap and IPC dispatch.
+mod fs
+mod pty
+mod buffer
+mod syntax
+mod agent
+mod distro
+mod ipc
+
+use core::log
+
+pub const VERSION: str = "0.1.0"
+const SOCKET: str = "excode/core.sock"
+
+pub fn main(args: &[str]) -> i32 {
+    let socket = ipc::endpoint(SOCKET)
+    let listener = ipc::listen(&socket) or return 1
+
+    log::info("excode-core ${VERSION} listening on ${socket}")
+    defer { listener.close() }
+
+    loop {
+        let conn = listener.accept() or continue
+        ipc::serve(conn)
+    }
+    return 0
+}
+
+pub fn dispatch(frame: ipc::Frame) -> ipc::Reply {
+    match frame.method {
+        "fs.list"    => fs::list(frame.params),
+        "fs.read"    => fs::read(frame.params),
+        "fs.write"   => fs::write(frame.params),
+        "pty.open"   => pty::open(frame.params),
+        "pty.write"  => pty::write(frame.params),
+        "pty.resize" => pty::resize(frame.params),
+        "pty.close"  => pty::close(frame.params),
+        "pty.sessions" => pty::sessions(frame.params),
+        "buf.open"   => buffer::open(frame.params),
+        "buf.edit"   => buffer::edit(frame.params),
+        "buf.save"   => buffer::save(frame.params),
+        "lang.index" => syntax::index(frame.params),
+        "agent.list" => agent::list(frame.params),
+        "agent.run"  => agent::run(frame.params),
+        "agent.approve" => agent::approve(frame.params),
+        "distro.list" => distro::list(frame.params),
+        "distro.install" => distro::install(frame.params),
+        _ => ipc::Reply::error("unknown_method"),
+    }
+}

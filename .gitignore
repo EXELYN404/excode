@@ -26,3 +26,11 @@ dist-ssr
 
 # Tauri signing keys (never commit the literal ~ folder npx created here)
 ~/
+
+# Android build output
+android/.gradle
+android/build
+android/app/build
+android/local.properties
+android/.idea
+*.iml

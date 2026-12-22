@@ -1,0 +1,82 @@
+# EXCODE — Repository Rules
+
+Binding rules for every contributor, agent, and automated process working in this
+repository. They apply to code, comments, configuration, commit messages, git
+identities, documentation, and release artefacts.
+
+## 1. Identity
+
+- Code, comments, commits, and documentation carry the Exelyn Research identity
+  only.
+- Git author and committer for every commit:
+
+  ```
+  git config user.name  "EXELYN404"
+  git config user.email "EXELYN404@users.noreply.github.com"
+  ```
+
+- No co-author trailers. No tool, vendor, or assistant names in source,
+  configuration, commit messages, or contributor lists.
+- Package names, application IDs, and namespaces use the `com.exelyn.*` prefix.
+
+## 2. Architecture
+
+EXCODE for Android is a self-contained local application. It has no remote
+control surface and no cloud dependency for its core function.
+
+| Layer | Language | Responsibility |
+| --- | --- | --- |
+| UI | Kotlin, native Views | Rendering, input, navigation. No embedded browser engine. |
+| Core Engine | Lyn | File and workspace management, PTY bridge, syntax index, agent adapters. |
+| Runtime | Exelyn Userspace | Static shell (`ash`/`mksh`/`dash`) plus coreutils. |
+| Agents | Any | Local CLI, OpenAI-compatible HTTP/SSE, or user-defined socket/HTTP services. |
+
+- The UI layer never embeds a browser engine. Editor, terminal, and diff views are
+  native components.
+- All logic that can live in the Core Engine lives in Lyn. Kotlin holds rendering
+  state and thin platform bindings only.
+- Core Engine memory is allocated explicitly and bounded per module. No unbounded
+  buffers, no per-frame allocations on the input path.
+
+## 3. Performance Language
+
+Performance is described as architecture, never as a device compromise. In UI
+copy, code comments, and documentation:
+
+- Write about the native architecture, bounded allocation, zero-copy I/O, and
+  predictable frame time.
+- Do not describe the product in terms of hardware limits, low-spec hardware, or
+  memory savings, and do not use the corresponding phrases.
+
+## 4. Language Support
+
+- `.lyn` is a first-class language: file icon, explorer registration, syntax
+  highlighting, completion, and snippets are mandatory in the editor.
+- Any editor change that adds a language must ship all five of those pieces.
+
+## 5. Validation Gates
+
+- UI work is validated in the browser preview (`preview/`) before any Android
+  build.
+- Do not start packaging, signing, or publishing without explicit written
+  approval from the maintainer.
+- Each gate is recorded in the pull request or commit that closes it.
+
+## 6. Commits
+
+- Conventional, imperative subject lines: `feat:`, `fix:`, `docs:`, `perf:`,
+  `refactor:`, `build:`, `chore:`.
+- One logical change per commit. No generated build output, no local artefacts.
+- Never push directly to `main`; work on a branch and open a pull request.
+
+## 7. Documentation
+
+- Documentation is written in a calm, concise, technical register. No marketing
+  superlatives, no comparisons against other products.
+- README states what the software is, how to build it, and how it is structured.
+
+## 8. Releases
+
+- A release updates `README.md` in the same change: version, install commands,
+  feature surface.
+- Keep two releases active: the current one and its immediate predecessor.
