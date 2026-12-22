@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -26,14 +27,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.exelyn.excode.core.CoreBridge
 import com.exelyn.excode.ui.agent.AgentPane
-import com.exelyn.excode.ui.distro.DistroPane
 import com.exelyn.excode.ui.editor.EditorPane
 import com.exelyn.excode.ui.explorer.ExplorerPane
+import com.exelyn.excode.ui.settings.SettingsState
+import com.exelyn.excode.ui.settings.SettingsSurface
+import com.exelyn.excode.ui.support.SupportChannel
+import com.exelyn.excode.ui.support.openSupport
+import com.exelyn.excode.ui.support.rememberSupportChannel
 import com.exelyn.excode.ui.terminal.ShellPane
 import com.exelyn.excode.ui.theme.Excode
 import com.exelyn.excode.ui.theme.ExcodeType
@@ -50,9 +56,12 @@ private enum class Workspace(val label: String, val glyph: GlyphKind) {
 fun WorkspaceShell(core: CoreBridge) {
     val pager = rememberPagerState(pageCount = { Workspace.entries.size })
     val scope = rememberCoroutineScope()
-    var distroOpen by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val settings = remember(context) { SettingsState(context) }
     var keySink by remember { mutableStateOf<(KeyToken) -> Unit>({}) }
     var status by remember { mutableStateOf("ash \u00B7 userspace ready") }
+    val support = rememberSupportChannel(core)
 
     CompositionLocalProvider(LocalKeySink provides { keySink(it) }) {
         Column(
@@ -61,7 +70,11 @@ fun WorkspaceShell(core: CoreBridge) {
                 .background(Excode.base)
                 .statusBarsPadding(),
         ) {
-            Header(status = status, onDistro = { distroOpen = true })
+            Header(
+                status = status,
+                support = support,
+                onSettings = { settingsOpen = true },
+            )
             TabRail(
                 selected = pager.currentPage,
                 onSelect = { index -> scope.launch { pager.animateScrollToPage(index) } },
@@ -84,14 +97,14 @@ fun WorkspaceShell(core: CoreBridge) {
             ExtraKeysBar(onKey = { keySink(it) })
         }
 
-        if (distroOpen) {
-            DistroPane(core = core, onDismiss = { distroOpen = false })
+        if (settingsOpen) {
+            SettingsSurface(store = settings, support = support, onDismiss = { settingsOpen = false })
         }
     }
 }
 
 @Composable
-private fun Header(status: String, onDistro: () -> Unit) {
+private fun Header(status: String, support: SupportChannel?, onSettings: () -> Unit) {
     Column {
         Row(
             Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 12.dp),
@@ -112,12 +125,16 @@ private fun Header(status: String, onDistro: () -> Unit) {
                 Text("excode", style = ExcodeType.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(status, style = ExcodeType.caption.copy(color = Excode.subtle), maxLines = 1)
             }
+            SupportButton(support)
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable(onClick = onDistro)
-                    .padding(6.dp),
-            ) { Glyph(GlyphKind.Package, Excode.muted, 18) }
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .border(1.dp, Excode.line, RoundedCornerShape(9.dp))
+                    .background(Excode.hover)
+                    .clickable(onClick = onSettings),
+                contentAlignment = Alignment.Center,
+            ) { Glyph(GlyphKind.Sliders, Excode.fg, 18) }
         }
         Hairline()
     }
@@ -154,5 +171,32 @@ private fun TabRail(selected: Int, onSelect: (Int) -> Unit) {
             }
         }
         Hairline()
+    }
+}
+
+/** Monochrome support entry point, present on every surface of the shell. */
+@Composable
+fun SupportButton(channel: SupportChannel?, compact: Boolean = false) {
+    val context = LocalContext.current
+    val enabled = channel != null
+    val tint = if (enabled) Excode.fg else Excode.subtle
+
+    Row(
+        Modifier
+            .height(30.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .border(1.dp, if (enabled) Excode.line else Excode.lineSoft, RoundedCornerShape(8.dp))
+            .background(if (enabled) Excode.hover else Color.Transparent)
+            .clickable(enabled = enabled) {
+                channel?.let { openSupport(context, it.url) }
+            }
+            .padding(horizontal = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Glyph(GlyphKind.Heart, tint, 14)
+        if (!compact) {
+            Text("Support", style = ExcodeType.caption.copy(color = tint), maxLines = 1)
+        }
     }
 }

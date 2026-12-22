@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="900" viewBox="0 0 440 900">
+<defs>
+  <linearGradient id="pL" x1="74" y1="220" x2="218" y2="804" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#FFA221"/><stop offset="1" stop-color="#FF5729"/>
+  </linearGradient>
+  <linearGradient id="pB" x1="512" y1="347" x2="512" y2="677" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#FFAE20"/><stop offset="1" stop-color="#FF4D2A"/>
+  </linearGradient>
+  <linearGradient id="pR" x1="950" y1="220" x2="805" y2="804" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#2EE3CA"/><stop offset="1" stop-color="#0CA1B3"/>
+  </linearGradient>
+</defs>
+<rect x="0" y="0" width="440" height="900" rx="0" fill="#000000" stroke="none" stroke-width="1"/>
+<rect x="0" y="0" width="440" height="44" rx="0" fill="#000000" stroke="none" stroke-width="1"/>
+<rect x="0" y="43" width="440" height="1" rx="0" fill="#242424" stroke="none" stroke-width="1"/>
+<g transform="translate(12,13) scale(0.017578125)">
+  <path d="M74,220 L219,220 L454,505 L218,804 L73,804 L308,505 Z" fill="url(#pL)"/>
+  <path d="M492,347 L532,347 L532,677 L492,677 Z" fill="url(#pB)"/>
+  <path d="M950,220 L805,220 L569,505 L805,804 L950,804 L715,505 Z" fill="url(#pR)"/>
+</g>
+<text x="38" y="29" font-family="ui-sans-serif,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="13" fill="#EDEDED" font-weight="600" text-anchor="start" letter-spacing="0" xml:space="preserve">Excode</text>
+<rect x="150" y="11" width="132" height="22" rx="11" fill="#141414" stroke="#242424" stroke-width="1"/>
+<circle cx="162" cy="22" r="3" fill="#58C760"/>
+<text x="171" y="26" font-family="ui-sans-serif,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="9.5" fill="#A1A1A1" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">userspace ready</text>
+<rect x="288" y="9" width="96" height="26" rx="8" fill="none" stroke="#242424" stroke-width="1"/>
+<g transform="translate(298,16) scale(0.5)" fill="none" stroke="#A1A1A1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/></g>
+<text x="316" y="27" font-family="ui-sans-serif,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="10.5" fill="#A1A1A1" font-weight="500" text-anchor="start" letter-spacing="0" xml:space="preserve">Support</text>
+<rect x="0" y="44" width="440" height="32" rx="0" fill="#0A0A0A" stroke="none" stroke-width="1"/>
+<rect x="0" y="75" width="440" height="1" rx="0" fill="#242424" stroke="none" stroke-width="1"/>
+<text x="16" y="64" font-family="ui-sans-serif,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="9.5" fill="#A1A1A1" font-weight="600" text-anchor="start" letter-spacing="1.2" xml:space="preserve">EXELYN SHELL</text>
+<circle cx="112" cy="60" r="3" fill="#58C760" stroke="none"/>
+<text x="122" y="64" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="9.5" fill="#878787" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">ash · aarch64</text>
+<text x="424" y="64" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10" fill="#878787" font-weight="400" text-anchor="end" letter-spacing="0" xml:space="preserve">＋  ×</text>
+<text x="16" y="110" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">/exelyn/home/project</text>
+<text x="16" y="131" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#EDEDED" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">$ lyn build</text>
+<text x="16" y="152" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#878787" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">  compiling excode-core v1.3.0 (aarch64-linux-android)</text>
+<text x="16" y="173" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#878787" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">  region allocator · 8 modules · 412 KB text</text>
+<text x="16" y="194" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#58C760" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">  ✓ excode-core</text>
+<text x="16" y="215" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#EDEDED" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">$ lyn run main.lyn</text>
+<text x="16" y="236" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#878787" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">  excode-core 1.3.0 · userspace aarch64 · ash 1.36</text>
+<text x="16" y="257" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#878787" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">  listening · core.sock</text>
+<text x="16" y="278" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#EDEDED" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">$ lyn test core/lyn</text>
+<text x="16" y="299" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#58C760" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">  buffer_test  12 passed</text>
+<text x="16" y="320" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#58C760" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">  syntax_test   9 passed</text>
+<text x="16" y="341" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#58C760" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">  support_test  3 passed</text>
+<text x="16" y="362" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#EDEDED" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">$ </text>
+<rect x="30" y="350" width="7" height="12" rx="1" fill="#A1A1A1" stroke="none" stroke-width="1"/>
+<rect x="0" y="396" width="440" height="1" rx="0" fill="#1A1A1A" stroke="none" stroke-width="1"/>
+<text x="16" y="418" font-family="ui-sans-serif,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="9.5" fill="#878787" font-weight="600" text-anchor="start" letter-spacing="1.2" xml:space="preserve">SESSION</text>
+<rect x="14" y="436" width="412" height="40" rx="9" fill="#0A0A0A" stroke="#242424" stroke-width="1"/>
+<text x="28" y="454" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" fill="#EDEDED" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">pty.lyn</text>
+<text x="28" y="468" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="9.5" fill="#878787" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">session · 2 fds</text>
+<rect x="14" y="484" width="412" height="40" rx="9" fill="#0A0A0A" stroke="#242424" stroke-width="1"/>
+<text x="28" y="502" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" fill="#EDEDED" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">agent.lyn</text>
+<text x="28" y="516" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="9.5" fill="#878787" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">stdio · acp</text>
+<rect x="14" y="532" width="412" height="40" rx="9" fill="#0A0A0A" stroke="#242424" stroke-width="1"/>
+<text x="28" y="550" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="11" fill="#EDEDED" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">distro.lyn</text>
+<text x="28" y="564" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="9.5" fill="#878787" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">packages · 34 MB</text>
+<rect x="0" y="832" width="440" height="40" rx="0" fill="#060606" stroke="none" stroke-width="1"/>
+<rect x="0" y="832" width="440" height="1" rx="0" fill="#242424" stroke="none" stroke-width="1"/>
+<rect x="8" y="838" width="30" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="23.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">Tab</text>
+<rect x="42" y="838" width="30" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="57.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">Ctrl</text>
+<rect x="76" y="838" width="30" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="91.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">Esc</text>
+<rect x="110" y="838" width="22" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="121.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">←</text>
+<rect x="136" y="838" width="22" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="147.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">↑</text>
+<rect x="162" y="838" width="22" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="173.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">↓</text>
+<rect x="188" y="838" width="22" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="199.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">→</text>
+<rect x="214" y="838" width="22" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="225.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">{</text>
+<rect x="240" y="838" width="22" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="251.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">}</text>
+<rect x="266" y="838" width="22" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="277.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">(</text>
+<rect x="292" y="838" width="22" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="303.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">)</text>
+<rect x="318" y="838" width="22" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="329.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">[</text>
+<rect x="344" y="838" width="22" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="355.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">]</text>
+<rect x="370" y="838" width="22" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="381.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">;</text>
+<rect x="396" y="838" width="22" height="28" rx="6" fill="#101010" stroke="#1A1A1A" stroke-width="1"/>
+<text x="407.0" y="857" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10.5" fill="#A1A1A1" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">:</text>
+<rect x="0" y="874" width="440" height="26" rx="0" fill="#050505" stroke="none" stroke-width="1"/>
+<rect x="0" y="874" width="440" height="1" rx="0" fill="#242424" stroke="none" stroke-width="1"/>
+<text x="14" y="891" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10" fill="#878787" font-weight="400" text-anchor="start" letter-spacing="0" xml:space="preserve">shell</text>
+<text x="220.0" y="891" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10" fill="#878787" font-weight="400" text-anchor="middle" letter-spacing="0" xml:space="preserve">PID 4021 · ash</text>
+<text x="426" y="891" font-family="ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace" font-size="10" fill="#878787" font-weight="400" text-anchor="end" letter-spacing="0" xml:space="preserve">aarch64</text>
+</svg>

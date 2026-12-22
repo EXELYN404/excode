@@ -41,7 +41,7 @@ mod ipc
 
 use core::log
 
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "1.3.0"
 const SOCKET: str = "excode/core.sock"
 
 pub fn main(args: &[str]) -> i32 {
@@ -111,7 +111,7 @@ pub fn open(params: ipc::Params) -> ipc::Reply {
 `,
   "core/lyn/lyn.json": `{
   "name": "excode-core",
-  "version": "0.1.0",
+  "version": "1.3.0",
   "entry": "src/main.lyn",
   "target": "aarch64-linux-android",
   "allocator": "region",
@@ -723,7 +723,7 @@ document.addEventListener("focusout", () => {
 const termEl = $("#term");
 
 const SHELL_BANNER = [
-  { text: "excode-core 0.1.0 · userspace aarch64 · ash 1.36", cls: "term-dim" },
+  { text: "excode-core 1.3.0 · userspace aarch64 · ash 1.36", cls: "term-dim" },
   { text: "coreutils static · workspace mounted at ~/excode", cls: "term-dim" },
 ];
 
@@ -773,7 +773,7 @@ const COMMANDS = {
     ["core  android  preview  src  package.json  README.md", "term-blue"],
   ],
   "lyn build": () => [
-    ["compiling excode-core v0.1.0 (aarch64-linux-android)", "term-dim"],
+    ["compiling excode-core v1.3.0 (aarch64-linux-android)", "term-dim"],
     ["[7/7] linking libexcode_core.so", "term-dim"],
     ["finished in 1.42s · 0 warnings · 0 errors", "term-green"],
   ],
@@ -786,7 +786,7 @@ const COMMANDS = {
   "distro list": () => [
     ["ash 1.36        installed", "term-dim"],
     ["coreutils 9.5   installed", "term-dim"],
-    ["lyn 0.1.0       installed", "term-dim"],
+    ["lyn 1.3.0       installed", "term-dim"],
     ["git 2.47        available", "term-dim"],
   ],
   pwd: () => [["/data/data/com.exelyn.excode/files/home/excode", "term-dim"]],
@@ -994,54 +994,21 @@ $("#island-next").addEventListener("click", () => {
   renderIsland();
 });
 
-/* ── Distro sheet ──────────────────────────────────────────────────────────── */
+/* ── Settings + support ───────────────────────────────────────────────────── */
 
-const PACKAGES = [
-  { name: "ash", version: "1.36", meta: "runtime · 112 KB", installed: true },
-  { name: "coreutils-static", version: "9.5", meta: "runtime · 1.4 MB", installed: true },
-  { name: "busybox-extras", version: "1.37", meta: "runtime · 620 KB", installed: true },
-  { name: "lyn", version: "0.1.0", meta: "toolchain · 9.2 MB", installed: true },
-  { name: "lyn-lsp", version: "0.1.0", meta: "toolchain · 3.1 MB", installed: false },
-  { name: "git", version: "2.47", meta: "util · 6.8 MB", installed: false },
-  { name: "ripgrep", version: "14.1", meta: "util · 1.2 MB", installed: false },
-  { name: "fd", version: "10.2", meta: "util · 890 KB", installed: false },
-];
+const SUPPORT_URL = "https://sociabuzz.com/exelynresearch/tribe";
 
-function renderPackages() {
-  const host = $("#pkgs");
-  host.replaceChildren();
-
-  PACKAGES.forEach((pkg) => {
-    const row = el("div", "pkg");
-    const text = el("div");
-    text.append(el("div", "pkg-name", `${pkg.name} ${pkg.version}`));
-    text.append(el("div", "pkg-meta", pkg.meta));
-    row.append(text);
-
-    const action = el("button", `pkg-action${pkg.installed ? " is-done" : ""}`, pkg.installed ? "Installed" : "Install");
-    action.type = "button";
-    if (!pkg.installed) {
-      action.addEventListener("click", () => {
-        pkg.installed = true;
-        renderPackages();
-      });
-    }
-    row.append(action);
-    host.append(row);
-  });
-}
-
-const sheet = $("#sheet");
+$$("#open-support, [data-support]").forEach((node) => node.addEventListener("click", () => {
+  window.open(SUPPORT_URL, "_blank", "noopener,noreferrer");
+}));
 
 $("#open-settings").addEventListener("click", () => {
-  renderPackages();
-  sheet.hidden = false;
+  window.ExcodeSettings.open();
 });
 
-$$("[data-close]").forEach((node) => node.addEventListener("click", () => {
-  const target = node.closest(".sheet");
-  if (target) target.hidden = true;
-}));
+$("#settings-scrim").addEventListener("click", () => {
+  window.ExcodeSettings.close();
+});
 
 /* ── Boot ──────────────────────────────────────────────────────────────────── */
 

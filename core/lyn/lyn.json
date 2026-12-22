@@ -1,9 +1,18 @@
 {
   "name": "excode-core",
-  "version": "0.1.0",
+  "version": "1.3.0",
   "entry": "src/main.lyn",
   "target": "aarch64-linux-android",
   "allocator": "region",
   "opt": "release",
-  "modules": ["fs", "pty", "buffer", "syntax", "agent", "distro", "ipc"]
+  "modules": [
+    "fs",
+    "pty",
+    "buffer",
+    "syntax",
+    "agent",
+    "distro",
+    "support",
+    "ipc"
+  ]
 }

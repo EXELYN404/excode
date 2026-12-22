@@ -1,0 +1,18 @@
+// Engine tests for the support channel constants.
+mod support
+use core::test::{assert_eq, case}
+
+case "support URL points at the official tribe page" {
+    assert_eq(support::URL, "https://sociabuzz.com/exelynresearch/tribe")
+}
+
+case "support channel belongs to the vendor" {
+    assert_eq(support::VENDOR, "Exelyn Research")
+    assert_eq(support::LABEL, "Support Exelyn Research")
+}
+
+case "support info exposes the canonical link" {
+    let reply = support::info(ipc::Params::new())
+    assert_eq(reply.body["url"], support::URL)
+    assert_eq(reply.body["vendor"], support::VENDOR)
+}

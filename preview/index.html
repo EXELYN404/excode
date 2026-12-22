@@ -8,6 +8,7 @@
 <title>Excode</title>
 <link rel="icon" href="assets/excode/app-icon.png">
 <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="settings.css">
 <link rel="stylesheet" href="screens.css">
 </head>
 <body>
@@ -22,6 +23,7 @@
     <g id="i-chevron-down"><path d="m6 9 6 6 6-6"/></g>
     <g id="i-chevron-left"><path d="m15 18-6-6 6-6"/></g>
     <g id="i-x"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></g>
+    <g id="i-heart"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/></g>
     <g id="i-check"><path d="M20 6 9 17l-5-5"/></g>
     <g id="i-plus"><path d="M5 12h14"/><path d="M12 5v14"/></g>
     <g id="i-branch"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></g>
@@ -257,6 +259,10 @@
       </div>
 
       <div class="titlebar-actions" id="titlebar-actions">
+        <button class="supportbtn" type="button" id="open-support" aria-label="Support Exelyn Research">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-heart"/></svg>
+          <span>Support</span>
+        </button>
         <button class="tabbtn is-active" type="button" data-pane="home" aria-label="Agent home">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-message"/></svg>
         </button>
@@ -404,7 +410,7 @@
         <span class="statusitem" id="st-lang">Lyn</span>
         <span class="statusitem" id="st-pos">Ln 1, Col 1</span>
         <span class="statusitem">UTF-8</span>
-        <button class="statusitem" type="button" id="open-settings" aria-label="Settings"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-settings"/></svg></button>
+        <button class="statusitem statusitem-gear" type="button" id="open-settings" aria-label="Settings"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-settings"/></svg></button>
       </div>
     </footer>
 
@@ -478,18 +484,11 @@
     </div>
   </div>
 
-  <div class="sheet" id="sheet" hidden>
-    <div class="sheet-scrim" data-close></div>
-    <div class="sheet-panel">
-      <div class="sheet-head">
-        <div>
-          <div class="eyebrow"><span class="eyebrow-dot"></span>EXELYN USERSPACE</div>
-          <h2 class="sheet-title">Distro &amp; toolchain</h2>
-          <p class="sheet-sub">aarch64 · 34 MB · ash 1.36 · coreutils static</p>
-        </div>
-        <button class="headbtn" type="button" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-x"/></svg></button>
-      </div>
-      <div class="sheet-body" id="pkgs"></div>
+  <div class="sheet settings-sheet" id="sheet" hidden>
+    <div class="sheet-scrim" id="settings-scrim"></div>
+    <div class="sheet-panel settings-panel" id="settings-panel">
+      <div class="settings-head" id="settings-head"></div>
+      <div class="settings-body" id="settings-body"></div>
     </div>
   </div>
 
@@ -505,6 +504,7 @@
 
 <script src="lyn.js"></script>
 <script src="app.js"></script>
+<script src="settings.js"></script>
 <script src="screens.js"></script>
 </body>
 </html>

@@ -1,12 +1,13 @@
 <div align="center">
 
-<img src="./assets/excode-logo.png" width="96" alt="EXCODE">
+<img src="./docs/banner.svg" alt="EXCODE — agent-first code workspace for Android" width="100%">
 
 # EXCODE
 
 **A local-first code workspace for Android, built on the Lyn core engine.**
 
-[![Core](https://img.shields.io/badge/core-Lyn%200.1-1f6feb?style=flat-square)](./core/lyn)
+[![Version](https://img.shields.io/badge/version-1.1.0-ededed?style=flat-square)](./RELEASE_NOTES.md)
+[![Core](https://img.shields.io/badge/core-Lyn%201.3-1f6feb?style=flat-square)](./core/lyn)
 [![Platform](https://img.shields.io/badge/platform-Android%208%2B-3ddc84?style=flat-square)](./android)
 [![UI](https://img.shields.io/badge/ui-Jetpack%20Compose-4285f4?style=flat-square)](./android/app/src/main/java/com/exelyn/excode/ui)
 [![Engine](https://img.shields.io/badge/engine-ACP%20stdio-8957e5?style=flat-square)](./core/lyn/src/agent.lyn)
@@ -31,6 +32,7 @@ token-level highlighting, completion, and structural snippets.
 
 - [Architecture](#architecture)
 - [Feature surface](#feature-surface)
+- [Settings](#settings)
 - [Technical specification](#technical-specification)
 - [Repository layout](#repository-layout)
 - [Build](#build)
@@ -100,7 +102,45 @@ OpenAI-compatible endpoint, or a local socket server.
 | Lyn language | Extension registration, file icon, keyword/type/operator token classes, module and function snippets |
 | Shell | PTY sessions running `ash`/`mksh`/`dash` inside the Exelyn userspace, with `SIGWINCH` on rotate |
 | Agent | Agent switcher, one-tap presets, streaming transcript, tool calls, diff review with Accept / Reject |
+| Settings | Eleven pages covering startup, appearance, editor, snippets, shell, agents, prompts, userspace, storage and about; every value persists across restarts |
 | Userspace | Package index, installed set, Lyn toolchain status |
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center"><img src="./docs/showcase/home.svg" width="230" alt="Workspace home"><br><sub>Workspace</sub></td>
+      <td align="center"><img src="./docs/showcase/editor.svg" width="230" alt="Lyn editor"><br><sub>Lyn editor</sub></td>
+      <td align="center"><img src="./docs/showcase/shell.svg" width="230" alt="Exelyn shell"><br><sub>Exelyn shell</sub></td>
+      <td align="center"><img src="./docs/showcase/agent.svg" width="230" alt="Custom agent"><br><sub>Custom agent</sub></td>
+    </tr>
+  </table>
+</div>
+
+## Settings
+
+One entry point from the status bar, then a two-level surface: a categorised
+index and a page per category. Rows are 56 dp tall, controls are thumb-sized,
+and every value is written to `SharedPreferences` the moment it changes, so a
+page can be left mid-scroll and nothing is lost.
+
+| Page | Controls |
+| --- | --- |
+| General | Restore last workspace, reopen editors, confirm before delete, auto-save mode, update channel |
+| Appearance | Colour scheme (system/dark/light), density, interface scale, editor font size, line height, line numbers |
+| Editor | Inline completions, ghost-text delay, tab size, auto-close brackets, word wrap, format on save, snippet index |
+| Lyn snippets | `fn`, `mod`, `struct`, `match`, `test` templates, ready to copy |
+| Exelyn Shell | Login shell (`ash`/`mksh`/`dash`), terminal font size, scrollback, cursor shape, extra keys bar, shell-integration snippet |
+| Agent | Active agent, approval gate, streaming, turn timeout, provider keys, preset entry point |
+| Agent presets | CLI, OpenAI-compatible REST, and local socket templates |
+| Prompts | Separate system prompts for Agent, Ask and Plan modes |
+| Userspace | Runtime version, Lyn toolchain, package index with install state |
+| Storage | Workspace location, project data, engine size, cache clear, workspace export |
+| About | Version, engine, backend model, documentation, release notes, support channel |
+
+The same surface exists in three places and stays in step: `preview/settings.js`
+for design review, `android/.../ui/settings/SettingsSurface.kt` for the app, and
+the desktop panel in `src/components/settings/` for parity checks. Preview deep
+links open a page directly: `#settings/agent`, `#settings/shell`, and so on.
 
 ## Technical specification
 
@@ -134,7 +174,7 @@ excode/
 │   │       ├── editor/             Lyn syntax, editor pane
 │   │       ├── terminal/           shell pane
 │   │       ├── agent/              agent switcher, presets, diff review
-│   │       ├── distro/             userspace and toolchain manager
+│   │       ├── settings/           settings surface, persisted preferences
 │   │       └── theme/              colour and type tokens
 │   └── app/build.gradle.kts
 ├── core/lyn/                       Lyn core engine
@@ -149,7 +189,7 @@ excode/
 │   ├── tests/                      engine tests
 │   └── lyn.json                    module manifest
 ├── preview/                        interactive UI preview (browser)
-├── docs/                           language reference, screenshots
+├── docs/                           banner, showcase art, language reference
 └── .github/workflows/android.yml   CI build and signing
 ```
 
@@ -251,6 +291,15 @@ python3 -m http.server 12000 --directory preview
 - [`docs/lyn-language.md`](./docs/lyn-language.md) — Lyn language reference
 - [`AGENTS.md`](./AGENTS.md) — repository rules
 - [`RELEASE_NOTES.md`](./RELEASE_NOTES.md) — release history
+
+## Support
+
+Excode is developed in the open by Exelyn Research. The engine, the userspace
+and the Lyn toolchain are released without a paid tier; support keeps the builds
+signed and the devices tested.
+
+- Tribe: [sociabuzz.com/exelynresearch/tribe](https://sociabuzz.com/exelynresearch/tribe)
+- Releases: [github.com/EXELYN404/excode/releases](https://github.com/EXELYN404/excode/releases)
 
 ## License
 
