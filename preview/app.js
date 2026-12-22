@@ -27,143 +27,139 @@ function icon(id, size) {
   return svg;
 }
 
+/* ── Backend ───────────────────────────────────────────────────────────────── */
+
+async function apiGet(route, params) {
+  const query = new URLSearchParams(params || {}).toString();
+  const res = await fetch(query ? `${route}?${query}` : route, { cache: "no-store" });
+  return res.json();
+}
+
+async function apiPost(route, body) {
+  const res = await fetch(route, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
+  return res.json();
+}
+
+function toast(text, isError) {
+  let node = $("#toast");
+  if (!node) {
+    node = el("div", "toast");
+    node.id = "toast";
+    document.body.append(node);
+  }
+  node.textContent = text;
+  node.classList.toggle("is-error", !!isError);
+  node.classList.add("is-visible");
+  clearTimeout(node._timer);
+  node._timer = setTimeout(() => node.classList.remove("is-visible"), 2600);
+}
+
 /* ── Workspace data ────────────────────────────────────────────────────────── */
 
-const DOCS = {
-  "core/lyn/src/main.lyn": `// EXCODE Core Engine — bootstrap and IPC dispatch.
-mod fs
-mod pty
-mod buffer
-mod syntax
-mod agent
-mod distro
-mod ipc
+const DOCS = {};
 
-use core::log
 
-pub const VERSION: str = "1.3.0"
-const SOCKET: str = "excode/core.sock"
+let TREE = [];
 
-pub fn main(args: &[str]) -> i32 {
-    let socket = ipc::endpoint(SOCKET)
-    let listener = ipc::listen(&socket) or return 1
-
-    log::info("excode-core \${VERSION} listening on \${socket}")
-    defer { listener.close() }
-
-    loop {
-        let conn = listener.accept() or continue
-        ipc::serve(conn)
+function adopt(nodes, previous) {
+  const open = new Map();
+  const collect = (list) => list.forEach((node) => {
+    if (node.dir) {
+      open.set(node.path, node.open);
+      if (node.children) collect(node.children);
     }
-    return 0
+  });
+  if (previous) collect(previous);
+  const map = (list) => list.map((node) => {
+    const next = { ...node, open: open.has(node.path) ? open.get(node.path) : !!node.dir && node.path.split("/").length <= 2 };
+    if (node.children) next.children = map(node.children);
+    return next;
+  });
+  return map(nodes);
 }
 
-pub fn dispatch(frame: ipc::Frame) -> ipc::Reply {
-    match frame.method {
-        "fs.list"    => fs::list(frame.params),
-        "fs.read"    => fs::read(frame.params),
-        "fs.write"   => fs::write(frame.params),
-        "pty.open"   => pty::open(frame.params),
-        "pty.write"  => pty::write(frame.params),
-        "pty.resize" => pty::resize(frame.params),
-        "buf.open"   => buffer::open(frame.params),
-        "buf.edit"   => buffer::edit(frame.params),
-        "buf.save"   => buffer::save(frame.params),
-        "lang.index" => syntax::index(frame.params),
-        "agent.list" => agent::list(frame.params),
-        "agent.run"  => agent::run(frame.params),
-        _ => ipc::Reply::error("unknown_method"),
-    }
-}
-`,
-  "core/lyn/src/pty.lyn": `// PTY bridge: one master fd per terminal session, non-blocking reads,
-// output forwarded to the UI as \`pty.data\` events.
-use core::io
-use core::os
-use core::mem::{Region, Vec}
-
-pub type Handle = u32
-pub const READ_CHUNK: usize = 16_384
-
-pub struct Session {
-    pub handle: Handle,
-    master: i32,
-    slave: i32,
-    pub shell: str,
-    pub cols: u16,
-    pub rows: u16,
-    region: Region,
+function openTreeMenu(node, x, y) {
+  closeTreeMenu();
+  const menu = el("div", "treemenu");
+  menu.id = "treemenu";
+  const item = (label, run) => {
+    const button = el("button", "treemenu-item", label);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      closeTreeMenu();
+      run();
+    });
+    menu.append(button);
+  };
+  if (node.dir) item("New file here", () => createFile(node.path));
+  item("Rename", () => renamePath(node.path));
+  item("Delete", () => deletePath(node.path, node.dir));
+  menu.style.left = `${Math.min(x, window.innerWidth - 190)}px`;
+  menu.style.top = `${Math.min(y, window.innerHeight - 150)}px`;
+  document.body.append(menu);
+  setTimeout(() => document.addEventListener("click", closeTreeMenu, { once: true }), 0);
 }
 
-static mut SESSIONS: Vec<Session> = Vec::new()
-static mut NEXT_HANDLE: Handle = 1
-
-pub fn open(params: ipc::Params) -> ipc::Reply {
-    let shell = params.str("shell", "/system/bin/sh")
-    let cols = params.u16("cols", 80)
-    let rows = params.u16("rows", 24)
-
-    let pair = os::openpty(cols, rows)?          // [master, slave]
-    let env = os::userspace_env()                // PATH, HOME, TERM=xterm-256color
-    let pid = os::fork()
-    return ipc::Reply::handle(pair.master, pid)
+function closeTreeMenu() {
+  $("#treemenu")?.remove();
 }
-`,
-  "core/lyn/lyn.json": `{
-  "name": "excode-core",
-  "version": "1.3.0",
-  "entry": "src/main.lyn",
-  "target": "aarch64-linux-android",
-  "allocator": "region",
-  "opt": "release",
-  "modules": ["fs", "pty", "buffer", "syntax", "agent", "distro", "ipc"]
-}
-`,
-};
 
-const TREE = [
-  {
-    name: "src", dir: true, open: true, children: [
-      {
-        name: "components", dir: true, children: [
-          { name: "TitleBar.tsx" }, { name: "Sidebar.tsx" }, { name: "StatusBar.tsx" },
-          { name: "FileTree.tsx" }, { name: "AiPanel.tsx" }, { name: "TerminalPanel.tsx" },
-        ],
-      },
-      {
-        name: "editor", dir: true, children: [
-          { name: "Editor.tsx" }, { name: "TabBar.tsx" }, { name: "AiDiffPane.tsx" },
-        ],
-      },
-      { name: "App.tsx" }, { name: "index.css" },
-    ],
-  },
-  {
-    name: "core", dir: true, open: true, children: [
-      {
-        name: "lyn", dir: true, open: true, children: [
-          {
-            name: "src", dir: true, open: true, children: [
-              { name: "main.lyn" }, { name: "pty.lyn" }, { name: "fs.lyn" },
-              { name: "buffer.lyn" }, { name: "syntax.lyn" }, { name: "agent.lyn" },
-              { name: "distro.lyn" }, { name: "ipc.lyn" },
-            ],
-          },
-          { name: "lyn.json" },
-        ],
-      },
-    ],
-  },
-  {
-    name: "android", dir: true, children: [
-      { name: "app", dir: true, children: [{ name: "build.gradle.kts" }, { name: "AndroidManifest.xml" }] },
-      { name: "settings.gradle.kts" }, { name: "build.gradle.kts" },
-    ],
-  },
-  { name: "preview", dir: true, children: [{ name: "index.html" }, { name: "styles.css" }, { name: "app.js" }] },
-  { name: "package.json" },
-  { name: "README.md" },
-];
+async function createFile(base) {
+  const name = prompt("New file path", base ? `${base}/` : "");
+  if (!name) return;
+  const res = await apiPost("/api/newfile", { path: name, content: "" });
+  if (res.error) return toast(res.error, true);
+  await loadTree();
+  openFile(name);
+}
+
+async function renamePath(path) {
+  const to = prompt("Rename to", path);
+  if (!to || to === path) return;
+  const res = await apiPost("/api/rename", { path, to });
+  if (res.error) return toast(res.error, true);
+  if (DOCS[path] !== undefined) {
+    DOCS[to] = DOCS[path];
+    delete DOCS[path];
+  }
+  state.tabs = state.tabs.map((tab) => (tab === path ? to : tab));
+  if (state.active === path) state.active = to;
+  await loadTree();
+  renderTabs();
+  syncEditor();
+  toast(`Renamed to ${to}`);
+}
+
+async function deletePath(path, isDir) {
+  if (!confirm(`Delete ${path}?`)) return;
+  const res = await apiPost("/api/delete", { path });
+  if (res.error) return toast(res.error, true);
+  delete DOCS[path];
+  state.dirty.delete(path);
+  state.tabs = state.tabs.filter((tab) => tab !== path);
+  if (state.active === path) state.active = state.tabs[0] || null;
+  await loadTree();
+  renderTabs();
+  syncEditor();
+  toast(`Deleted ${isDir ? "folder" : "file"} ${path}`);
+}
+
+async function loadTree() {
+  try {
+    const res = await apiGet("/api/tree");
+    if (res.error) throw new Error(res.error);
+    TREE = adopt(res.tree || [], TREE);
+  } catch (err) {
+    toast(`Workspace unavailable: ${err.message}`, true);
+    TREE = [];
+  }
+  renderTree();
+  return TREE;
+}
 
 const ICON_BY_EXT = {
   tsx: "react", ts: "typescript", js: "javascript", css: "css", html: "html",
@@ -189,14 +185,20 @@ const state = {
   dirty: new Set(),
   ctrl: false,
   island: 0,
+  folder: "~/excode",
+  shell: "ash · idle",
+  agentConfigured: false,
+  agentLabel: "no agent configured",
+  history: [],
 };
 
-const ISLAND = [
-  { icon: "i-clipboard", label: "Review PTY bridge" },
-  { icon: "i-commit", label: "2 commits ahead · 3 changed" },
-  { icon: "i-dollar", label: "$0.00 total" },
-  { icon: "i-branch", label: "main · 3 changed" },
-];
+function islandCards() {
+  return [
+    { icon: "i-folder", label: state.folder },
+    { icon: "i-terminal", label: state.shell },
+    { icon: "i-cpu", label: state.agentConfigured ? `${state.agentLabel} · configured` : "no agent configured" },
+  ];
+}
 
 /* ── Panes ─────────────────────────────────────────────────────────────────── */
 
@@ -267,6 +269,17 @@ function renderTree() {
           openFile(node.path);
         }
       });
+      row.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        openTreeMenu(node, e.clientX, e.clientY);
+      });
+      let hold;
+      row.addEventListener("touchstart", (e) => {
+        const touch = e.touches[0];
+        hold = setTimeout(() => openTreeMenu(node, touch.clientX, touch.clientY), 480);
+      }, { passive: true });
+      row.addEventListener("touchend", () => clearTimeout(hold));
+      row.addEventListener("touchmove", () => clearTimeout(hold), { passive: true });
 
       treeEl.append(row);
       if (node.dir && node.open && node.children) walk(node.children, depth + 1);
@@ -281,7 +294,6 @@ function markPaths(nodes, prefix = "") {
     if (node.children) markPaths(node.children, node.path);
   });
 }
-markPaths(TREE);
 
 /* ── Tabs ──────────────────────────────────────────────────────────────────── */
 
@@ -321,15 +333,44 @@ function renderTabs() {
     tab.addEventListener("click", () => openFile(path));
     tabbar.append(tab);
   });
+  const save = $("#save-file");
+  if (save) save.hidden = state.dirty.size === 0;
 }
 
-function openFile(path) {
+async function openFile(path) {
   if (!path) return;
   if (!state.tabs.includes(path)) state.tabs.push(path);
   state.active = path;
   setPane("editor");
   renderTabs();
+  if (!(path in DOCS)) {
+    try {
+      const res = await apiGet("/api/file", { path });
+      DOCS[path] = res.error ? "" : res.content;
+      if (res.error) toast(`${path}: ${res.error}`, true);
+    } catch (err) {
+      DOCS[path] = "";
+      toast(`${path}: ${err.message}`, true);
+    }
+  }
   syncEditor();
+}
+
+async function saveActive() {
+  const path = state.active;
+  if (!path || !(path in DOCS)) return;
+  try {
+    const res = await apiPost("/api/file", { path, content: DOCS[path] });
+    if (res.ok) {
+      state.dirty.delete(path);
+      renderTabs();
+      toast(`Saved ${path}`);
+    } else {
+      toast(res.error || "Save failed", true);
+    }
+  } catch (err) {
+    toast(`Save failed: ${err.message}`, true);
+  }
 }
 
 /* ── Editor ────────────────────────────────────────────────────────────────── */
@@ -343,7 +384,10 @@ const completions = $("#completions");
 const stPos = $("#st-pos");
 const stLang = $("#st-lang");
 
-const LINE_HEIGHT = 21.45;
+function lineHeight() {
+  const value = parseFloat(getComputedStyle(codeInput).lineHeight);
+  return Number.isFinite(value) ? value : 21.45;
+}
 const PAD_Y = 8;
 let charWidth = 7.8;
 
@@ -386,7 +430,7 @@ function caret() {
 
 function positionActiveLine() {
   const { line } = caret();
-  activeLine.style.top = `${PAD_Y + line * LINE_HEIGHT - codeInput.scrollTop}px`;
+  activeLine.style.top = `${PAD_Y + line * lineHeight() - codeInput.scrollTop}px`;
   $$(".gutter-line", gutterInner).forEach((node, i) => node.classList.toggle("is-active", i === line));
 }
 
@@ -474,12 +518,12 @@ function placeCompletions() {
   const scroll = codeScroll.getBoundingClientRect();
 
   let left = scroll.left - pane.left + 12 + col * charWidth - codeInput.scrollLeft;
-  let top = scroll.top - pane.top + PAD_Y + (line + 1) * LINE_HEIGHT - codeInput.scrollTop;
+  let top = scroll.top - pane.top + PAD_Y + (line + 1) * lineHeight() - codeInput.scrollTop;
 
   const width = completions.offsetWidth || 200;
   const height = completions.offsetHeight || 120;
   left = Math.max(8, Math.min(left, pane.width - width - 8));
-  if (top + height > pane.height - 8) top = Math.max(8, top - LINE_HEIGHT - height);
+  if (top + height > pane.height - 8) top = Math.max(8, top - lineHeight() - height);
 
   completions.style.left = `${left}px`;
   completions.style.top = `${top}px`;
@@ -638,67 +682,24 @@ function press(key, symbol) {
   }
 }
 
-/* ── Keyboard (system IME stand-in) ────────────────────────────────────────── */
+/* ── Extra keys ───────────────────────────────────────────────────────────── */
 
 const app = $("#app");
 const extrakeys = $("#extrakeys");
-const ime = $("#ime");
-
-function buildIme() {
-  const rows = [
-    "qwertyuiop".split(""),
-    "asdfghjkl".split(""),
-    null,
-    null,
-  ];
-
-  const r1 = $("#ime-row-1");
-  rows[0].forEach((ch) => r1.append(imeKey(ch, ch)));
-
-  const r2 = $("#ime-row-2");
-  rows[1].forEach((ch) => r2.append(imeKey(ch, ch)));
-
-  const r3 = $("#ime-row-3");
-  const shift = imeKey("", null, "is-wide is-fn");
-  shift.append(icon("i-shift", 15));
-  r3.append(shift);
-  "zxcvbnm".split("").forEach((ch) => r3.append(imeKey(ch, ch)));
-  const back = imeKey("", "backspace", "is-wide is-fn");
-  back.append(icon("i-backspace", 17));
-  r3.append(back);
-
-  const r4 = $("#ime-row-4");
-  r4.append(imeKey("123", null, "is-wide is-fn"));
-  r4.append(imeKey(",", ","));
-  r4.append(imeKey("", " ", "is-space"));
-  r4.append(imeKey(".", "."));
-  const enter = imeKey("", "enter", "is-wide is-fn");
-  enter.append(icon("i-enter", 16));
-  r4.append(enter);
-}
-
-function imeKey(label, value, extra = "") {
-  const key = el("button", `ime-key ${extra}`.trim(), label || null);
-  key.type = "button";
-  key.addEventListener("mousedown", (e) => e.preventDefault());
-  key.addEventListener("click", () => {
-    if (value === "backspace") return press("backspace", null);
-    if (value === "enter") return submit();
-    if (value) insertText(value);
-  });
-  return key;
-}
 
 function submit() {
   const node = document.activeElement;
   if (node === composer) return sendMessage();
-  if (node && node.id === "term-in") return runCommand(node.value);
+  if (node === termInput) {
+    const value = termInput.value;
+    termInput.value = "";
+    return sendShell(value);
+  }
   if (node === codeInput) return insertText("\n");
 }
 
 function showKeyboard(show) {
   extrakeys.hidden = !show;
-  ime.hidden = !show;
   app.classList.toggle("is-keyboard", show);
   if (show) {
     extrakeys.scrollTop = 0;
@@ -722,107 +723,116 @@ document.addEventListener("focusout", () => {
 
 const termEl = $("#term");
 
-const SHELL_BANNER = [
-  { text: "excode-core 1.3.0 · userspace aarch64 · ash 1.36", cls: "term-dim" },
-  { text: "coreutils static · workspace mounted at ~/excode", cls: "term-dim" },
-];
+const termOut = el("pre", "term-out");
+const termBar = el("form", "term-bar");
+const termPrompt = el("span", "term-prompt", "$");
+const termInput = el("input", "term-in");
+termInput.id = "term-in";
+termInput.autocomplete = "off";
+termInput.spellcheck = false;
+termInput.setAttribute("aria-label", "Shell command");
+termInput.placeholder = "Command";
+termBar.append(termPrompt, termInput);
+termEl.append(termOut, termBar);
 
-function termLine(text, cls) {
-  const line = el("div", `term-line ${cls || ""}`.trim());
-  line.textContent = text;
-  return line;
+let shellId = null;
+let shellCursor = 0;
+let shellTimer = null;
+let shellPending = null;
+
+async function startShell() {
+  if (shellId) return shellId;
+  if (shellPending) return shellPending;
+  shellPending = (async () => {
+    const res = await apiPost("/api/shell/start", { cols: 100, rows: 30 });
+    if (!res.id) throw new Error(res.error || "could not start the shell");
+    shellId = res.id;
+    shellCursor = 0;
+    pollShell();
+    return shellId;
+  })();
+  try {
+    return await shellPending;
+  } finally {
+    shellPending = null;
+  }
 }
 
-function scrollTerm() {
-  termEl.scrollTop = termEl.scrollHeight;
+async function pollShell() {
+  if (!shellId) return;
+  const id = shellId;
+  try {
+    const res = await apiGet("/api/shell/output", { id, since: shellCursor });
+    if (typeof res.cursor === "number") {
+      if (res.chunk) appendShell(res.chunk);
+      shellCursor = res.cursor;
+    }
+    if (res.alive === false) {
+      appendShell("\n[shell exited]\n");
+      shellId = null;
+      return;
+    }
+  } catch (err) {
+    /* transient network error, keep polling */
+  }
+  shellTimer = setTimeout(pollShell, 240);
 }
+
+function appendShell(text) {
+  const atBottom = termEl.scrollHeight - termEl.scrollTop - termEl.clientHeight < 48;
+  termOut.textContent += text;
+  if (termOut.textContent.length > 240_000) termOut.textContent = termOut.textContent.slice(-140_000);
+  if (atBottom) termEl.scrollTop = termEl.scrollHeight;
+}
+
+async function sendShell(line) {
+  try {
+    await startShell();
+    await apiPost("/api/shell/input", { id: shellId, data: `${line}\n` });
+  } catch (err) {
+    appendShell(`\n[${err.message}]\n`);
+  }
+}
+
+termBar.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const value = termInput.value;
+  termInput.value = "";
+  sendShell(value);
+});
+
+termInput.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();
+});
+
+async function stopShell() {
+  if (!shellId) return;
+  const id = shellId;
+  shellId = null;
+  clearTimeout(shellTimer);
+  try {
+    await apiPost("/api/shell/stop", { id });
+  } catch (err) {
+    /* session already gone */
+  }
+}
+
+window.addEventListener("pagehide", () => {
+  if (!shellId) return;
+  navigator.sendBeacon("/api/shell/stop", JSON.stringify({ id: shellId }));
+  shellId = null;
+});
 
 function buildTerminal() {
-  termEl.replaceChildren();
-  SHELL_BANNER.forEach((line) => termEl.append(termLine(line.text, line.cls)));
-  appendPrompt();
+  if (!shellId) startShell().catch((err) => appendShell(`[${err.message}]\n`));
+  setTimeout(() => termInput.focus(), 30);
 }
 
-function appendPrompt() {
-  const row = el("div", "term-line term-prompt-line");
-  row.style.display = "flex";
-
-  const prompt = el("span", "term-prompt", "exelyn@android:~/excode$ ");
-  row.append(prompt);
-
-  const input = el("input", "term-in");
-  input.id = "term-in";
-  input.autocomplete = "off";
-  input.spellcheck = false;
-  input.setAttribute("aria-label", "Terminal input");
-  row.append(input);
-
-  termEl.append(row);
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      runCommand(input.value);
-    }
-  });
-  scrollTerm();
-  return input;
-}
-
-const COMMANDS = {
-  ls: () => [
-    ["core  android  preview  src  package.json  README.md", "term-blue"],
-  ],
-  "lyn build": () => [
-    ["compiling excode-core v1.3.0 (aarch64-linux-android)", "term-dim"],
-    ["[7/7] linking libexcode_core.so", "term-dim"],
-    ["finished in 1.42s · 0 warnings · 0 errors", "term-green"],
-  ],
-  "lyn check": () => [["checked 8 modules · 0 diagnostics", "term-green"]],
-  "agent list": () => [
-    ["build    cli      /usr/local/bin/claude", "term-dim"],
-    ["review   rest     https://openrouter.ai/api/v1", "term-dim"],
-    ["local    socket   /run/excode/agent.sock", "term-dim"],
-  ],
-  "distro list": () => [
-    ["ash 1.36        installed", "term-dim"],
-    ["coreutils 9.5   installed", "term-dim"],
-    ["lyn 1.3.0       installed", "term-dim"],
-    ["git 2.47        available", "term-dim"],
-  ],
-  pwd: () => [["/data/data/com.exelyn.excode/files/home/excode", "term-dim"]],
-  help: () => [
-    ["ls · lyn build · lyn check · agent list · distro list · pwd · clear", "term-dim"],
-  ],
-};
-
-function runCommand(raw) {
-  const value = raw.trim();
-  const input = $("#term-in");
-  const row = input?.parentElement;
-  if (row) {
-    row.replaceChildren(el("span", "term-prompt", "exelyn@android:~/excode$ "), el("span", "", value));
-  }
-
-  if (value === "clear") {
-    termEl.replaceChildren();
-    appendPrompt();
-    return;
-  }
-
-  const handler = COMMANDS[value];
-  if (handler) {
-    handler().forEach(([text, cls]) => termEl.append(termLine(text, cls)));
-  } else if (value) {
-    termEl.append(termLine(`ash: ${value.split(" ")[0]}: not found`, "term-red"));
-  }
-
-  appendPrompt();
-  $("#term-in")?.focus();
-}
-
-$("#term-new").addEventListener("click", () => {
-  termEl.replaceChildren();
-  appendPrompt();
+$("#term-new").addEventListener("click", async () => {
+  await stopShell();
+  termOut.textContent = "";
+  termInput.value = "";
+  startShell().catch((err) => appendShell(`[${err.message}]\n`));
 });
 
 $("#term-close").addEventListener("click", () => setPane("editor"));
@@ -912,46 +922,136 @@ function resetThread() {
   composer.style.height = "auto";
 }
 
-function openSession(session) {
-  resetThread();
-  addMessage("You", session.prompt);
+const AGENT_KEY = "excode-agent";
 
-  const reply = el("div", "msg");
-  reply.append(msgLabel("Assistant"));
-  reply.append(el("div", "msg-body", session.reply));
-  reply.append(toolCard("Read file", session.file));
-  reply.append(diffCard(session.diff));
-  thread.append(reply);
+function agentConfig() {
+  try {
+    return JSON.parse(localStorage.getItem(AGENT_KEY) || "null");
+  } catch (err) {
+    return null;
+  }
+}
+
+function setAgentConfig(config) {
+  if (config) localStorage.setItem(AGENT_KEY, JSON.stringify(config));
+  else localStorage.removeItem(AGENT_KEY);
+  state.agentConfigured = !!config;
+  state.agentLabel = config ? config.name : "no agent configured";
+  renderIsland();
+  if (window.Excode && window.Excode.paintAgentRow) window.Excode.paintAgentRow();
+}
+
+function noticeTurn(text) {
+  const wrap = el("div", "msg");
+  wrap.append(msgLabel("Assistant"));
+  const body = el("div", "msg-body is-notice");
+  body.textContent = text;
+  wrap.append(body);
+  const action = el("button", "msg-action", "Configure Agent");
+  action.type = "button";
+  action.addEventListener("click", () => {
+    const sheet = $("#sheet-agent");
+    if (sheet) sheet.hidden = false;
+  });
+  wrap.append(action);
+  thread.append(wrap);
   thread.scrollTop = thread.scrollHeight;
 }
 
-function sendMessage() {
+async function streamApi(cfg, prompt, body) {
+  state.history.push({ role: "user", content: prompt });
+  const res = await fetch("/api/agent/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      endpoint: cfg.endpoint,
+      key: cfg.key,
+      model: cfg.model,
+      messages: [
+        { role: "system", content: `You are ${cfg.name}, running inside Excode on this device. Answer concisely and prefer concrete edits.` },
+        ...state.history,
+      ],
+    }),
+  });
+  if (!res.ok || !res.body) throw new Error(`agent endpoint returned ${res.status}`);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let answer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split("\n\n");
+    buffer = frames.pop() || "";
+    for (const frame of frames) {
+      const line = frame.split("\n").find((l) => l.startsWith("data:"));
+      if (!line) continue;
+      const data = line.slice(5).trim();
+      if (!data || data === "[DONE]") continue;
+      let payload;
+      try {
+        payload = JSON.parse(data);
+      } catch (err) {
+        continue;
+      }
+      if (payload.error) throw new Error(payload.error);
+      if (payload.delta) {
+        answer += payload.delta;
+        body.textContent = answer;
+        thread.scrollTop = thread.scrollHeight;
+      }
+    }
+  }
+  state.history.push({ role: "assistant", content: answer });
+  if (!answer) body.textContent = "The endpoint returned no content.";
+}
+
+async function runCliAgent(cfg, prompt, body) {
+  const args = [...(cfg.args || []), prompt];
+  const res = await apiPost("/api/agent/cli", { binary: cfg.binary, args });
+  if (res.error) throw new Error(res.error);
+  const pre = el("pre", "msg-pre");
+  pre.textContent = [res.stdout, res.stderr].filter(Boolean).join("\n") || `exited with status ${res.status}`;
+  body.replaceChildren(pre);
+}
+
+async function callSocketAgent(cfg, prompt, body) {
+  const res = await apiPost("/api/agent/http", {
+    url: `http://unix:${cfg.socket}:/`,
+    body: { prompt, cwd: state.folder },
+  });
+  if (res.error) throw new Error(res.error);
+  const pre = el("pre", "msg-pre");
+  pre.textContent = res.body || `HTTP ${res.status}`;
+  body.replaceChildren(pre);
+}
+
+async function sendMessage() {
   const text = composer.value.trim();
   if (!text) return;
   composer.value = "";
   composer.style.height = "auto";
   addMessage("You", text);
 
-  const wrap = el("div", "msg");
-  wrap.append(msgLabel("Assistant"));
-  const body = el("div", "msg-body");
-  wrap.append(body);
-  thread.append(wrap);
+  const cfg = agentConfig();
+  if (!cfg) {
+    noticeTurn("No agent configured. Add a provider or a CLI binary, then send the turn again.");
+    return;
+  }
 
-  const answer = "Reading the active buffer. I will propose the smallest edit that keeps the reader bounded and the IPC frame intact.";
-  let i = 0;
-  const timer = setInterval(() => {
-    body.textContent = answer.slice(0, i);
-    thread.scrollTop = thread.scrollHeight;
-    i += 2;
-    if (i > answer.length) {
-      clearInterval(timer);
-      body.textContent = answer;
-      wrap.append(toolCard("Edit file", "core/lyn/src/pty.lyn"));
-      wrap.append(diffCard("pty.lyn"));
-      thread.scrollTop = thread.scrollHeight;
-    }
-  }, 16);
+  const body = addMessage(cfg.name, "");
+  body.classList.add("is-streaming");
+  try {
+    if (cfg.type === "api") await streamApi(cfg, text, body);
+    else if (cfg.type === "socket") await callSocketAgent(cfg, text, body);
+    else await runCliAgent(cfg, text, body);
+  } catch (err) {
+    body.classList.remove("is-streaming");
+    body.classList.add("is-notice");
+    body.textContent = `${cfg.name}: ${err.message}`;
+  }
+  body.classList.remove("is-streaming");
 }
 
 $("#send").addEventListener("click", sendMessage);
@@ -977,7 +1077,9 @@ $("#mode").addEventListener("click", () => {
 /* ── Island ────────────────────────────────────────────────────────────────── */
 
 function renderIsland() {
-  const card = ISLAND[state.island];
+  const cards = islandCards();
+  state.island = ((state.island % cards.length) + cards.length) % cards.length;
+  const card = cards[state.island];
   $("#island-label").textContent = card.label;
   const holder = $("#island .island-icon");
   holder.replaceWith(icon(card.icon, 9));
@@ -986,11 +1088,11 @@ function renderIsland() {
 }
 
 $("#island-prev").addEventListener("click", () => {
-  state.island = (state.island + ISLAND.length - 1) % ISLAND.length;
+  state.island = (state.island + islandCards().length - 1) % islandCards().length;
   renderIsland();
 });
 $("#island-next").addEventListener("click", () => {
-  state.island = (state.island + 1) % ISLAND.length;
+  state.island = (state.island + 1) % islandCards().length;
   renderIsland();
 });
 
@@ -1013,7 +1115,8 @@ $("#settings-scrim").addEventListener("click", () => {
 /* ── Boot ──────────────────────────────────────────────────────────────────── */
 
 buildKeys();
-buildIme();
+setAgentConfig(agentConfig());
+loadTree();
 renderTree();
 renderTabs();
 syncEditor();
@@ -1029,7 +1132,28 @@ window.addEventListener("hashchange", () => {
   if (i >= 0) setPane(PANES[i]);
 });
 
-window.Excode = { setPane, openFile, resetThread, openSession };
+window.Excode = { setPane, openFile, resetThread, renderIsland, saveActive, loadTree, setAgentConfig };
+
+$("#save-file").addEventListener("click", saveActive);
+$("#new-file").addEventListener("click", () => createFile(""));
+$("#refresh-tree").addEventListener("click", () => loadTree());
+
+document.addEventListener("excode:settings", () => {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  const style = getComputedStyle(codeInput);
+  ctx.font = `${style.fontSize} ${style.fontFamily}`;
+  charWidth = ctx.measureText("M").width || 7.8;
+  paint();
+  syncScroll();
+});
+
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    saveActive();
+  }
+});
 
 document.fonts.ready.then(() => {
   const canvas = document.createElement("canvas");

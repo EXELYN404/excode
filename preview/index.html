@@ -71,83 +71,43 @@
         </div>
 
         <header class="excode-welcome-header">
-          <img src="assets/excode/wordmark-dark.png" alt="EXCODE" draggable="false" class="excode-welcome-logo">
-          <h1>Welcome to <span>ExCode!</span></h1>
-          <p>A modern, powerful, and extensible code editor.<br>Let's get started with a quick tour.</p>
+          <img src="assets/excode/app-icon.png" alt="" draggable="false" class="excode-welcome-mark">
+          <h1>Excode</h1>
+          <p>Workspace, Exelyn Shell and your agent run on this device.</p>
         </header>
 
         <main class="excode-welcome-main">
-          <div class="welcome-stack">
+          <div class="welcome-start">
+            <button type="button" class="welcome-action is-primary" id="welcome-open">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-folder-open"/></svg>
+              <span>
+                <b>Open workspace</b>
+                <small id="welcome-folder">~/excode</small>
+              </span>
+            </button>
 
-            <article class="wcard wcard-shell">
-              <div class="wcard-head">
-                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-terminal"/></svg>
-                <span>Exelyn Shell</span>
-              </div>
-              <div class="wcard-body wterm">
-                <div class="wline"><span class="wpath">/exelyn/home/project</span></div>
-                <div class="wline"><span class="wprompt">$</span> <span class="wcmd">lyn build</span></div>
-                <div class="wline is-dim">  core  pty  buffer  <span class="wok">ok</span></div>
-                <div class="wline"><span class="wprompt">$</span> <span class="wcmd">lyn run main.lyn</span></div>
-                <div class="wline is-dim">  excode-core 0.1.0</div>
-                <div class="wline is-dim">  listening · core.sock</div>
-                <div class="wline"><span class="wprompt">$</span> <span class="wcaret"></span></div>
-              </div>
-            </article>
+            <button type="button" class="welcome-action" id="welcome-new">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-plus"/></svg>
+              <span>
+                <b>New Lyn project</b>
+                <small>main.lyn, lyn.json, src/</small>
+              </span>
+            </button>
 
-            <article class="wcard wcard-workspace">
-              <div class="wcard-head">
-                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-files"/></svg>
-                <span>Workspace</span>
-              </div>
-              <div class="wcard-body wtree">
-                <div class="wrow"><img src="assets/icons/folder-open.svg" alt=""><span>core</span><i>/lyn/src</i></div>
-                <div class="wrow is-file"><img src="assets/icons/lyn.svg" alt=""><span>main.lyn</span></div>
-                <div class="wrow is-file"><img src="assets/icons/lyn.svg" alt=""><span>pty.lyn</span></div>
-                <div class="wrow is-file"><img src="assets/icons/lyn.svg" alt=""><span>agent.lyn</span></div>
-              </div>
-              <div class="wcard-body wcode">
-                <div><span class="tok-keyword">pub</span> <span class="tok-keyword">fn</span> <span class="tok-function">main</span>() -&gt; <span class="tok-type">i32</span> {</div>
-                <div>  <span class="tok-keyword">let</span> s = ipc::<span class="tok-function">endpoint</span>()</div>
-                <div>  <span class="tok-keyword">let</span> l = ipc::<span class="tok-function">listen</span>(&amp;s)</div>
-                <div>  <span class="tok-keyword">loop</span> { ipc::<span class="tok-function">serve</span>(l) }</div>
-                <div>}</div>
-              </div>
-            </article>
-
-            <article class="wcard wcard-agent">
-              <div class="wcard-head">
-                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-cpu"/></svg>
-                <span>Custom Agent</span>
-              </div>
-              <div class="wcard-body wchat">
-                <div class="wlabel">You</div>
-                <div class="wtext">Add a bounded read loop</div>
-                <div class="wlabel">Agent</div>
-                <div class="wtext">Patching the reader:</div>
-                <div class="wdiff">
-                  <div class="wdiff-head">pty.lyn</div>
-                  <div class="wline is-del">- <span class="tok-keyword">let</span> n = io::<span class="tok-function">read</span>(buf)</div>
-                  <div class="wline is-add">+ <span class="tok-keyword">let</span> n = io::<span class="tok-function">read</span>(buf, <span class="tok-constant">N</span>)</div>
-                  <div class="wline is-add">+ <span class="tok-function">emit</span>(buf.<span class="tok-function">slice</span>(<span class="tok-number">0</span>, n))</div>
-                </div>
-              </div>
-            </article>
-
+            <button type="button" class="welcome-action" id="welcome-agent">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-cpu"/></svg>
+              <span>
+                <b>Connect an agent</b>
+                <small>CLI binary, OpenAI-compatible API, local socket</small>
+              </span>
+            </button>
           </div>
         </main>
 
         <footer class="excode-welcome-footer">
-          <button type="button" role="checkbox" aria-checked="false" class="excode-welcome-checkbox" id="welcome-dontshow">
-            <span class="excode-welcome-checkbox-box" id="welcome-box"></span>
-            Don't show this again
-          </button>
+          <span class="welcome-version">Excode 1.1.1 · Exelyn Research</span>
           <div class="excode-welcome-actions">
-            <button type="button" class="excode-welcome-skip" id="welcome-skip">Skip</button>
-            <button type="button" class="excode-welcome-start" id="welcome-start">
-              Get Started
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-arrow-right"/></svg>
-            </button>
+            <button type="button" class="excode-welcome-skip" id="welcome-skip">Skip setup</button>
           </div>
         </footer>
       </div>
@@ -259,6 +219,9 @@
       </div>
 
       <div class="titlebar-actions" id="titlebar-actions">
+        <button class="tabbtn savebtn" type="button" id="save-file" aria-label="Save file" hidden>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-check"/></svg>
+        </button>
         <button class="supportbtn" type="button" id="open-support" aria-label="Support Exelyn Research">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-heart"/></svg>
           <span>Support</span>
@@ -335,10 +298,6 @@
               </button>
             </div>
 
-            <div class="home-block">
-              <div class="home-block-label">RECENT SESSIONS</div>
-              <div class="picklist" id="session-list"></div>
-            </div>
           </div>
 
           <div class="home-thread">
@@ -360,6 +319,13 @@
       </section>
 
       <section class="pane" data-pane="explorer">
+        <div class="panelhead">
+          <svg class="panelhead-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-files"/></svg>
+          <span class="panelhead-title">Workspace</span>
+          <span style="flex:1"></span>
+          <button class="panelbtn" type="button" id="new-file" aria-label="New file"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-plus"/></svg></button>
+          <button class="panelbtn" type="button" id="refresh-tree" aria-label="Refresh"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-rotate"/></svg></button>
+        </div>
         <div class="tree" id="tree"></div>
       </section>
 
@@ -370,7 +336,7 @@
           <div class="code-scroll" id="code-scroll">
             <div class="code-active-line" id="active-line"></div>
             <pre class="code" id="code"></pre>
-            <div class="code-empty" id="code-empty" hidden>This file is not part of the preview payload.</div>
+            <div class="code-empty" id="code-empty" hidden>Select a file in the explorer.</div>
             <textarea class="code-input" id="code-input" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="Editor"></textarea>
           </div>
         </div>
@@ -393,13 +359,6 @@
     <div class="extrakeys" id="extrakeys" hidden>
       <div class="keyrow" id="keys-mod"></div>
       <div class="keyrow" id="keys-sym"></div>
-    </div>
-
-    <div class="ime" id="ime" hidden>
-      <div class="ime-row" id="ime-row-1"></div>
-      <div class="ime-row" id="ime-row-2"></div>
-      <div class="ime-row" id="ime-row-3"></div>
-      <div class="ime-row" id="ime-row-4"></div>
     </div>
 
     <footer class="statusbar">

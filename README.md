@@ -278,13 +278,33 @@ the same event objects.
 
 ## Interactive preview
 
-`preview/` is the UI prototype used for design review before a build. It runs in
+`preview/` is the UI surface used for design review before a build. It runs in
 any browser and mirrors the Compose layout, including onboarding, the one-tap
 agent setup, the editor, the shell, and the diff review.
 
+It is served by `server/app.py`, which also provides the workspace API the
+browser talks to: a real file tree, file reads and writes, a PTY-backed shell,
+and the agent transports (CLI, OpenAI-compatible REST/SSE, Unix socket). Every
+control in the preview acts on those endpoints, so the surface behaves like the
+shipped app instead of a scripted demo.
+
 ```bash
-python3 -m http.server 12000 --directory preview
+EXCODE_WORKSPACE=~/excode PORT=12001 python3 server/app.py
 ```
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/state` | workspace root, shell, live session count |
+| `GET /api/tree` | directory tree with paths |
+| `GET /api/file?path=` · `POST /api/file` | read and write a file |
+| `POST /api/newfile` · `/api/rename` · `/api/delete` | workspace edits |
+| `POST /api/shell/start` · `/api/shell/input` · `GET /api/shell/output` | PTY session |
+| `POST /api/agent/chat` · `/api/agent/cli` · `/api/agent/http` | agent transports |
+| `GET /api/agent/ping` · `/api/agent/which` | connection tests |
+
+The shell endpoints execute commands inside the workspace, so bind the server to
+localhost or a private network. It is a development surface, not a public
+service.
 
 ## Documentation
 

@@ -1,0 +1,570 @@
+#!/usr/bin/env python3
+"""Excode preview server.
+
+Serves the preview UI and backs it with the same capabilities the Android app
+exposes locally: a workspace on disk, a real shell over a PTY, and agent
+transports that talk to whatever endpoint the user configures.
+
+Standard library only. Every shell starts with a scrubbed environment and a
+working directory pinned inside the workspace.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pty
+import re
+import select
+import shutil
+import signal
+import socket
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+PREVIEW_DIR = Path(__file__).resolve().parent.parent / "preview"
+WORKSPACE = Path(os.environ.get("EXCODE_WORKSPACE", "/tmp/excode-workspace")).resolve()
+SEED_DIR = Path(__file__).resolve().parent.parent
+SHELL = os.environ.get("EXCODE_SHELL", "/bin/bash")
+SHELL_RC = Path("/tmp/excode-shell-rc")
+MAX_READ = 2 * 1024 * 1024
+
+
+def scrub_env() -> dict:
+    keep = {"PATH", "LANG", "TERM"}
+    env = {k: v for k, v in os.environ.items() if k in keep}
+    env.setdefault("PATH", "/usr/local/bin:/usr/bin:/bin")
+    env["HOME"] = str(WORKSPACE)
+    env["TERM"] = "xterm-256color"
+    env.pop("LANG", None)
+    return env
+
+
+def seed_workspace() -> None:
+    if (WORKSPACE / "core").is_dir():
+        return
+    WORKSPACE.mkdir(parents=True, exist_ok=True)
+    core = SEED_DIR / "core"
+    if core.is_dir():
+        shutil.copytree(core, WORKSPACE / "core", dirs_exist_ok=True)
+    readme = SEED_DIR / "README.md"
+    if readme.is_file():
+        shutil.copy2(readme, WORKSPACE / "README.md")
+
+
+def safe_path(raw: str) -> Path:
+    rel = (raw or "").strip().lstrip("/")
+    target = (WORKSPACE / rel).resolve()
+    if target != WORKSPACE and WORKSPACE not in target.parents:
+        raise ValueError("outside workspace")
+    return target
+
+
+def build_tree(path: Path) -> list:
+    entries = []
+    try:
+        children = sorted(path.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
+    except OSError:
+        return entries
+    for child in children:
+        if child.name.startswith("."):
+            continue
+        node = {"name": child.name, "path": str(child.relative_to(WORKSPACE))}
+        if child.is_dir():
+            node["dir"] = True
+            node["children"] = build_tree(child)
+        else:
+            try:
+                node["size"] = child.stat().st_size
+            except OSError:
+                node["size"] = 0
+        entries.append(node)
+    return entries
+
+
+class Shell:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.buffer = ""
+        self.alive = True
+        self.touched = time.time()
+        pid, fd = pty.fork()
+        if pid == 0:  # child
+            os.chdir(WORKSPACE)
+            env = scrub_env()
+            name = Path(SHELL).name
+            if name == "bash":
+                argv = [SHELL, "--noprofile", "--rcfile", str(SHELL_RC), "-i"]
+            else:
+                env["ENV"] = str(SHELL_RC)
+                argv = [SHELL, "-i"]
+            os.execvpe(SHELL, argv, env)
+        self.pid = pid
+        self.fd = fd
+        threading.Thread(target=self._pump, daemon=True).start()
+
+    def _pump(self) -> None:
+        while self.alive:
+            try:
+                ready, _, _ = select.select([self.fd], [], [], 0.2)
+            except (OSError, ValueError):
+                break
+            if not ready:
+                continue
+            try:
+                data = os.read(self.fd, 65536)
+            except OSError:
+                break
+            if not data:
+                break
+            with self.lock:
+                self.buffer += data.decode("utf-8", "replace")
+                if len(self.buffer) > 400_000:
+                    drop = len(self.buffer) - 400_000
+                    self.buffer = self.buffer[drop:]
+        with self.lock:
+            self.alive = False
+
+    def write(self, data: str) -> None:
+        if self.alive:
+            os.write(self.fd, data.encode())
+            self.touched = time.time()
+
+    def read_since(self, since: int):
+        self.touched = time.time()
+        with self.lock:
+            if since < 0 or since > len(self.buffer):
+                since = 0
+            return self.buffer[since:], len(self.buffer)
+
+    def resize(self, cols: int, rows: int) -> None:
+        import fcntl
+        import struct
+        import termios
+
+        try:
+            fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        except OSError:
+            pass
+
+    def close(self) -> None:
+        self.alive = False
+        for action in (lambda: os.kill(self.pid, signal.SIGHUP), lambda: os.close(self.fd)):
+            try:
+                action()
+            except OSError:
+                pass
+
+
+SHELLS = {}
+MAX_SHELLS = 6
+SHELL_IDLE_SECONDS = 900
+SHELL_LOCK = threading.Lock()
+
+ANSI = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x1b[()][A-Z0-9]")
+
+
+def clean(text: str) -> str:
+    return ANSI.sub("", text)
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt: str, *args) -> None:
+        return
+
+    def send_json(self, payload, status: int = 200) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length") or 0)
+        if not length:
+            return {}
+        try:
+            return json.loads(self.rfile.read(length).decode())
+        except json.JSONDecodeError:
+            return {}
+
+    def serve_static(self, path: str) -> None:
+        rel = path.lstrip("/") or "index.html"
+        target = (PREVIEW_DIR / rel).resolve()
+        if PREVIEW_DIR not in target.parents and target != PREVIEW_DIR:
+            self.send_error(403)
+            return
+        if target.is_dir():
+            target = target / "index.html"
+        if not target.is_file():
+            self.send_error(404)
+            return
+        body = target.read_bytes()
+        ctype = {
+            ".html": "text/html; charset=utf-8",
+            ".js": "text/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".svg": "image/svg+xml",
+            ".png": "image/png",
+            ".woff2": "font/woff2",
+            ".json": "application/json",
+        }.get(target.suffix, "application/octet-stream")
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        route = parsed.path
+        query = parse_qs(parsed.query)
+        if not route.startswith("/api/"):
+            self.serve_static(route)
+            return
+        try:
+            if route == "/api/state":
+                self.send_json({
+                    "root": str(WORKSPACE),
+                    "shell": Path(SHELL).name,
+                    "host": socket.gethostname(),
+                    "sessions": len(SHELLS),
+                })
+                return
+            if route == "/api/tree":
+                self.send_json({"root": str(WORKSPACE), "tree": build_tree(WORKSPACE)})
+                return
+            if route == "/api/file":
+                raw = query.get("path", [""])[0]
+                target = safe_path(raw)
+                if not target.is_file():
+                    self.send_json({"error": "not a file"}, 404)
+                    return
+                if target.stat().st_size > MAX_READ:
+                    self.send_json({"error": "file too large"}, 413)
+                    return
+                self.send_json({"path": raw, "content": target.read_text("utf-8", "replace")})
+                return
+            if route == "/api/search":
+                needle = (query.get("q", [""])[0] or "").strip()
+                hits = []
+                if needle:
+                    for file in WORKSPACE.rglob("*"):
+                        if not file.is_file() or any(part.startswith(".") for part in file.parts):
+                            continue
+                        try:
+                            if file.stat().st_size > 512 * 1024:
+                                continue
+                            for number, line in enumerate(file.read_text("utf-8", "replace").splitlines(), 1):
+                                if needle in line:
+                                    hits.append({"path": str(file.relative_to(WORKSPACE)), "line": number, "text": line.strip()[:160]})
+                                    if len(hits) >= 200:
+                                        break
+                        except OSError:
+                            continue
+                        if len(hits) >= 200:
+                            break
+                self.send_json({"hits": hits})
+                return
+            if route == "/api/agent/ping":
+                self.ping_agent(query)
+                return
+            if route == "/api/agent/which":
+                binary = (query.get("binary", [""])[0] or "").strip()
+                resolved = shutil.which(binary) if binary else None
+                self.send_json({"path": resolved} if resolved else {"error": f"{binary or 'binary'} not on PATH"})
+                return
+            if route == "/api/shell/output":
+                sid = query.get("id", [""])[0]
+                since = int(query.get("since", ["0"])[0] or 0)
+                shell = SHELLS.get(sid)
+                if not shell:
+                    self.send_json({"error": "no session", "alive": False, "chunk": "", "cursor": 0}, 404)
+                    return
+                chunk, cursor = shell.read_since(since)
+                self.send_json({"chunk": clean(chunk), "cursor": cursor, "alive": shell.alive})
+                return
+            self.send_json({"error": "unknown route"}, 404)
+        except ValueError as exc:
+            self.send_json({"error": str(exc)}, 400)
+        except Exception as exc:  # noqa: BLE001
+            self.send_json({"error": f"{type(exc).__name__}: {exc}"}, 500)
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        route = parsed.path
+        payload = self.read_json()
+        try:
+            if route == "/api/file":
+                target = safe_path(payload.get("path", ""))
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(payload.get("content", ""), "utf-8")
+                self.send_json({"ok": True, "path": payload.get("path", "")})
+                return
+            if route == "/api/mkdir":
+                safe_path(payload.get("path", "")).mkdir(parents=True, exist_ok=True)
+                self.send_json({"ok": True})
+                return
+            if route == "/api/newfile":
+                target = safe_path(payload.get("path", ""))
+                if target.exists():
+                    self.send_json({"error": "exists"}, 409)
+                    return
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(payload.get("content", ""), "utf-8")
+                self.send_json({"ok": True})
+                return
+            if route == "/api/delete":
+                target = safe_path(payload.get("path", ""))
+                if target == WORKSPACE:
+                    self.send_json({"error": "refusing to delete root"}, 400)
+                    return
+                if target.is_dir():
+                    shutil.rmtree(target)
+                elif target.exists():
+                    target.unlink()
+                self.send_json({"ok": True})
+                return
+            if route == "/api/rename":
+                source = safe_path(payload.get("path", ""))
+                dest = safe_path(payload.get("to", ""))
+                if not source.exists():
+                    self.send_json({"error": "missing"}, 404)
+                    return
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                source.rename(dest)
+                self.send_json({"ok": True})
+                return
+            if route == "/api/shell/start":
+                sid = f"s{int(time.time() * 1000)}"
+                shell = Shell()
+                if payload.get("cols") and payload.get("rows"):
+                    shell.resize(int(payload["cols"]), int(payload["rows"]))
+                with SHELL_LOCK:
+                    while len(SHELLS) >= MAX_SHELLS:
+                        oldest, stale = min(SHELLS.items(), key=lambda item: item[1].touched)
+                        SHELLS.pop(oldest, None)
+                        stale.close()
+                    SHELLS[sid] = shell
+                self.send_json({"id": sid})
+                return
+            if route == "/api/shell/input":
+                shell = SHELLS.get(payload.get("id", ""))
+                if not shell:
+                    self.send_json({"error": "no session"}, 404)
+                    return
+                shell.write(payload.get("data", ""))
+                self.send_json({"ok": True})
+                return
+            if route == "/api/shell/resize":
+                shell = SHELLS.get(payload.get("id", ""))
+                if shell:
+                    shell.resize(int(payload.get("cols", 80)), int(payload.get("rows", 24)))
+                self.send_json({"ok": True})
+                return
+            if route == "/api/shell/stop":
+                with SHELL_LOCK:
+                    shell = SHELLS.pop(payload.get("id", ""), None)
+                if shell:
+                    shell.close()
+                self.send_json({"ok": True})
+                return
+            if route == "/api/agent/chat":
+                self.proxy_chat(payload)
+                return
+            if route == "/api/agent/http":
+                self.proxy_http(payload)
+                return
+            if route == "/api/agent/cli":
+                self.run_cli(payload)
+                return
+            if route == "/api/workspace/reset":
+                if WORKSPACE.exists():
+                    shutil.rmtree(WORKSPACE)
+                seed_workspace()
+                self.send_json({"ok": True})
+                return
+            self.send_json({"error": "unknown route"}, 404)
+        except ValueError as exc:
+            self.send_json({"error": str(exc)}, 400)
+        except Exception as exc:  # noqa: BLE001
+            self.send_json({"error": f"{type(exc).__name__}: {exc}"}, 500)
+
+    def ping_agent(self, query: dict) -> None:
+        url = (query.get("url", [""])[0] or "").strip()
+        unix_path = (query.get("unix", [""])[0] or "").strip()
+        if unix_path:
+            if not os.path.exists(unix_path):
+                self.send_json({"error": "socket file does not exist"}, 200)
+                return
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            client.settimeout(5)
+            try:
+                client.connect(unix_path)
+                client.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                head = client.recv(64).decode("utf-8", "replace")
+                status = int(head.split(" ")[1]) if head.startswith("HTTP/") else 200
+                self.send_json({"status": status})
+            except OSError as exc:
+                self.send_json({"error": f"{type(exc).__name__}: {exc}"})
+            finally:
+                client.close()
+            return
+        if not url.startswith("http"):
+            self.send_json({"error": "url must be http(s)"}, 200)
+            return
+        request = urllib.request.Request(url, method="GET")
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                self.send_json({"status": response.status})
+        except urllib.error.HTTPError as exc:
+            self.send_json({"status": exc.code})
+        except Exception as exc:  # noqa: BLE001
+            self.send_json({"error": f"{type(exc).__name__}: {exc}"})
+
+    def proxy_chat(self, payload: dict) -> None:
+        endpoint = (payload.get("endpoint") or "").rstrip("/")
+        key = payload.get("key") or ""
+        model = payload.get("model") or ""
+        messages = payload.get("messages") or []
+        if not endpoint.startswith("http"):
+            self.send_json({"error": "endpoint must be an http(s) URL"}, 400)
+            return
+        url = endpoint if endpoint.endswith("/chat/completions") else f"{endpoint}/chat/completions"
+        body = json.dumps({"model": model, "messages": messages, "stream": True}).encode()
+        request = urllib.request.Request(url, data=body, method="POST")
+        request.add_header("Content-Type", "application/json")
+        if key:
+            request.add_header("Authorization", f"Bearer {key}")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            with urllib.request.urlopen(request, timeout=120) as upstream:
+                for raw in upstream:
+                    line = raw.decode("utf-8", "replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        frame = json.loads(data)
+                    except json.JSONDecodeError:
+                        continue
+                    choice = (frame.get("choices") or [{}])[0]
+                    delta = (choice.get("delta") or {}).get("content") or (choice.get("message") or {}).get("content") or ""
+                    if delta:
+                        self.wfile.write(b"data: " + json.dumps({"delta": delta}).encode() + b"\n\n")
+                        self.wfile.flush()
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:400]
+            self.wfile.write(b"data: " + json.dumps({"error": f"HTTP {exc.code}: {detail}"}).encode() + b"\n\n")
+        except Exception as exc:  # noqa: BLE001
+            self.wfile.write(b"data: " + json.dumps({"error": f"{type(exc).__name__}: {exc}"}).encode() + b"\n\n")
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
+
+    def proxy_http(self, payload: dict) -> None:
+        url = payload.get("url") or ""
+        body = payload.get("body") or {}
+        if url.startswith("http://unix:"):
+            _, rest = url.split("http://unix:", 1)
+            sock_path, _, route = rest.partition(":")
+            data = json.dumps(body).encode()
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            client.settimeout(30)
+            client.connect(sock_path)
+            client.sendall(
+                f"POST {route or '/'} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                f"Content-Length: {len(data)}\r\nConnection: close\r\n\r\n".encode() + data
+            )
+            raw = b""
+            while True:
+                chunk = client.recv(65536)
+                if not chunk:
+                    break
+                raw += chunk
+            client.close()
+            _, _, body_bytes = raw.partition(b"\r\n\r\n")
+            self.send_json({"status": 200, "body": body_bytes.decode("utf-8", "replace")[:20000]})
+            return
+        if not url.startswith("http"):
+            self.send_json({"error": "url must be http(s)"}, 400)
+            return
+        request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST")
+        request.add_header("Content-Type", "application/json")
+        for header, value in (payload.get("headers") or {}).items():
+            request.add_header(header, value)
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                self.send_json({"status": response.status, "body": response.read().decode("utf-8", "replace")[:20000]})
+        except urllib.error.HTTPError as exc:
+            self.send_json({"status": exc.code, "body": exc.read().decode("utf-8", "replace")[:4000]})
+        except Exception as exc:  # noqa: BLE001
+            self.send_json({"error": f"{type(exc).__name__}: {exc}"}, 502)
+
+    def run_cli(self, payload: dict) -> None:
+        binary = (payload.get("binary") or "").strip()
+        args = payload.get("args") or []
+        if not binary:
+            self.send_json({"error": "binary required"}, 400)
+            return
+        resolved = shutil.which(binary)
+        if not resolved:
+            self.send_json({"error": f"{binary} is not on PATH inside the workspace shell"}, 404)
+            return
+        try:
+            proc = subprocess.run([resolved, *args], cwd=WORKSPACE, env=scrub_env(), capture_output=True, text=True, timeout=120)
+            self.send_json({
+                "status": proc.returncode,
+                "stdout": clean(proc.stdout)[-20000:],
+                "stderr": clean(proc.stderr)[-8000:],
+            })
+        except subprocess.TimeoutExpired:
+            self.send_json({"error": "timed out after 120s"}, 504)
+
+
+def reap_shells() -> None:
+    while True:
+        time.sleep(60)
+        cutoff = time.time() - SHELL_IDLE_SECONDS
+        with SHELL_LOCK:
+            idle = [sid for sid, shell in SHELLS.items() if shell.touched < cutoff]
+            for sid in idle:
+                SHELLS.pop(sid).close()
+
+
+def write_shell_rc() -> None:
+    SHELL_RC.write_text(
+        "PS1='\\w $ '\n"
+        "HISTFILE=/dev/null\n"
+        "unset PROMPT_COMMAND\n"
+        "export PS1 HISTFILE\n"
+    )
+
+
+def main() -> None:
+    seed_workspace()
+    write_shell_rc()
+    threading.Thread(target=reap_shells, daemon=True).start()
+    port = int(os.environ.get("PORT", "12001"))
+    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    print(f"excode preview on :{port} · workspace {WORKSPACE} · shell {SHELL}", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

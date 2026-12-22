@@ -229,7 +229,6 @@ function renderSetupChip() {
 
 const onb = {
   screen: "welcome",
-  dontShow: false,
   provider: null,
   template: null,
   step: 1,
@@ -254,27 +253,6 @@ function finishOnboarding() {
 }
 
 /* ── Welcome ───────────────────────────────────────────────────────────────── */
-
-function renderDontShow() {
-  const button = $("#welcome-dontshow");
-  const box = $("#welcome-box");
-  button.setAttribute("aria-checked", String(onb.dontShow));
-  box.style.borderColor = onb.dontShow ? "#BEBEBE" : "#686868";
-  box.style.background = onb.dontShow ? "#777777" : "transparent";
-  box.replaceChildren();
-  if (onb.dontShow) {
-    const check = icon("i-check", 12);
-    check.setAttribute("stroke-width", "3");
-    box.append(check);
-  }
-}
-
-function toggleDontShow() {
-  onb.dontShow = !onb.dontShow;
-  if (onb.dontShow) localStorage.setItem(STORE_KEY, "true");
-  else localStorage.removeItem(STORE_KEY);
-  renderDontShow();
-}
 
 /* ── Connect AI ────────────────────────────────────────────────────────────── */
 
@@ -626,12 +604,6 @@ const AGENTS = [
   { id: "custom", name: "Custom CLI binary", meta: "any binary on PATH", icon: "i-terminal", type: "cli", binary: "my-agent", sub: "Custom CLI · any binary resolvable on PATH" },
 ];
 
-const SESSIONS = [
-  { id: "pty", title: "Bounded PTY read loop", meta: "pty.lyn · 12m ago", prompt: "Add a bounded read loop to the PTY bridge.", reply: "Reading the active buffer. I will propose the smallest edit that keeps the reader bounded and the IPC frame intact.", file: "core/lyn/src/pty.lyn", diff: "pty.lyn" },
-  { id: "syntax", title: "Lyn syntax highlighting", meta: "src/components/editor · 2h ago", prompt: "Add .lyn syntax highlighting and completions.", reply: "I will register the Lyn grammar, then map keywords, types and operators onto the current theme tokens.", file: "src/components/editor/lynLanguage.ts", diff: "lynLanguage.ts" },
-  { id: "userspace", title: "Exelyn userspace bootstrap", meta: "android/ · yesterday", prompt: "Wire the Exelyn userspace bootstrap into the shell.", reply: "I will mount the userspace image, then hand the PTY to ash with the workspace mounted at ~/excode.", file: "android/src/main/ExelynUserspace.kt", diff: "ExelynUserspace.kt" },
-];
-
 const FOLDERS = [
   { id: "excode", name: "~/excode", meta: "core · android · preview" },
   { id: "lyn-http", name: "~/projects/lyn-http", meta: "42 files · Lyn 0.1.0" },
@@ -662,13 +634,37 @@ function pickRow(item, selected, onSelect) {
   return row;
 }
 
-function paintAgentRow() {
-  const agent = AGENTS[onb.agent];
-  $("#agent-name").textContent = agent.name;
-  $("#agent-meta").textContent = agent.meta;
-  const holder = $("#agent-picker .home-row-icon");
-  holder.replaceChildren(agent.brand ? brandLogo(agent.brand, 15) : icon(agent.icon, 15));
+function savedAgent() {
+  try {
+    return JSON.parse(localStorage.getItem("excode-agent") || "null");
+  } catch (err) {
+    return null;
+  }
 }
+
+function paintAgentRow() {
+  const saved = savedAgent();
+  const preset = saved ? AGENTS.find((agent) => agent.id === saved.id) : null;
+  const holder = $("#agent-picker .home-row-icon");
+
+  if (!saved) {
+    $("#agent-name").textContent = "No agent configured";
+    $("#agent-meta").textContent = "Tap to choose a preset";
+    holder.replaceChildren(icon("i-cpu", 15));
+    return;
+  }
+
+  $("#agent-name").textContent = saved.name;
+  $("#agent-meta").textContent = preset
+    ? preset.meta
+    : saved.type === "api"
+      ? `${saved.model || "model"} · ${(saved.endpoint || "").replace(/^https?:\/\//, "")}`
+      : saved.binary || saved.type;
+  holder.replaceChildren(preset && preset.brand ? brandLogo(preset.brand, 15) : icon("i-cpu", 15));
+}
+
+window.Excode = window.Excode || {};
+window.Excode.paintAgentRow = paintAgentRow;
 
 function selectAgentById(id) {
   const index = AGENTS.findIndex((agent) => agent.id === id);
@@ -727,34 +723,6 @@ function renderFolders() {
         $("#sheet-folder").hidden = true;
       }),
     );
-  });
-}
-
-function renderSessions() {
-  const host = $("#session-list");
-  host.replaceChildren();
-  SESSIONS.forEach((session) => {
-    const row = el("button", "pickrow");
-    row.type = "button";
-
-    const logo = el("span", "pickrow-logo");
-    logo.append(icon("i-message", 15));
-    row.append(logo);
-
-    const body = el("span", "pickrow-body");
-    body.append(el("span", "pickrow-name", session.title));
-    body.append(el("span", "pickrow-meta", session.meta));
-    row.append(body);
-
-    const arrow = icon("i-chevron-right", 13);
-    arrow.style.color = "#555";
-    row.append(arrow);
-
-    row.addEventListener("click", () => {
-      window.Excode.setPane("home");
-      window.Excode.openSession(session);
-    });
-    host.append(row);
   });
 }
 
@@ -889,6 +857,10 @@ function renderAgentConfig() {
     input.addEventListener("input", () => { agent.binary = input.value; });
     host.append(configField("Binary", "ON PATH", input));
 
+    const args = textInput(agent.args || "", "-p  (optional)", true);
+    args.addEventListener("input", () => { agent.args = args.value; });
+    host.append(configField("Arguments", "BEFORE PROMPT", args));
+
     const note = el("div", "excode-config-note");
     note.append(el("span", "excode-status-dot"));
     note.append(el("span", null, "The binary is resolved inside the Exelyn Shell environment."));
@@ -921,20 +893,28 @@ function renderAgentConfig() {
 
 /* ── Wiring ────────────────────────────────────────────────────────────────── */
 
+function on(id, handler) {
+  const node = $("#" + id);
+  if (node) node.addEventListener("click", handler);
+}
+
 function wireOnboarding() {
   $("#setup-back-label").textContent = t("footerBack");
   $("#connect-skip").textContent = t("footerSkip");
   $("#connect-back-label").textContent = t("footerBack");
   $("#connect-next-label").textContent = t("footerNext");
-  $("#welcome-dontshow").addEventListener("click", toggleDontShow);
   $("#welcome-skip").addEventListener("click", finishOnboarding);
-  $("#welcome-start").addEventListener("click", () => {
-    showScreen("connect");
-    onb.provider = null;
-    onb.showKey = false;
-    renderTemplates();
-    renderProviders();
-    setSetupStep(1);
+  on("welcome-open", () => {
+    finishOnboarding();
+    window.Excode.setPane("explorer");
+  });
+  on("welcome-new", () => {
+    finishOnboarding();
+    window.Excode.setPane("editor");
+  });
+  on("welcome-agent", () => {
+    const sheet = $("#sheet-agent");
+    if (sheet) sheet.hidden = false;
   });
 
   providerSearch.addEventListener("input", renderProviders);
@@ -974,14 +954,51 @@ function wireOnboarding() {
     $("#sheet-agent").hidden = false;
   });
   $("#agent-save").addEventListener("click", () => {
+    const agent = AGENTS[onb.agent] || {};
+    const config = {
+      id: agent.id,
+      name: agent.name || "Agent",
+      type: agent.type,
+      endpoint: agent.endpoint,
+      model: agent.model,
+      key: agent.key,
+      binary: agent.binary,
+      args: (agent.args || "").split(" ").filter(Boolean),
+      socket: agent.socket,
+      transport: agent.transport,
+    };
+    window.Excode.setAgentConfig(config);
+    $("#agent-name").textContent = config.name;
+    $("#agent-meta").textContent = agent.meta || "";
     $("#sheet-agent-config").hidden = true;
+    paintAgentRow();
+    state.history = [];
   });
-  $("#agent-test").addEventListener("click", () => {
+  $("#agent-test").addEventListener("click", async () => {
     const button = $("#agent-test");
-    const agent = AGENTS[onb.agent];
-    const handshake = { acp: "ACP ready", headless: "NDJSON ready", serve: "Server ready" };
-    button.textContent = agent.type === "engine" ? handshake[agent.transport] || "Engine ready" : "Connected";
-    setTimeout(() => { button.textContent = "Test connection"; }, 1600);
+    const agent = AGENTS[onb.agent] || {};
+    button.textContent = "Testing…";
+    let label;
+    try {
+      if (agent.type === "api") {
+        const base = (agent.endpoint || "").replace(/\/$/, "");
+        const res = await fetch(`/api/agent/ping?url=${encodeURIComponent(`${base}/models`)}`);
+        const body = await res.json();
+        label = body.status ? `Reachable · HTTP ${body.status}` : body.error || "Unreachable";
+      } else if (agent.type === "socket") {
+        const res = await fetch(`/api/agent/ping?unix=${encodeURIComponent(agent.socket || "")}`);
+        const body = await res.json();
+        label = body.status ? `Socket answered · HTTP ${body.status}` : body.error || "No socket";
+      } else {
+        const res = await fetch(`/api/agent/which?binary=${encodeURIComponent(agent.binary || "")}`);
+        const body = await res.json();
+        label = body.path ? `Found · ${body.path}` : body.error || "Not on PATH";
+      }
+    } catch (err) {
+      label = err.message;
+    }
+    button.textContent = label;
+    setTimeout(() => { button.textContent = "Test connection"; }, 3200);
   });
   $("#reset-session").addEventListener("click", () => {
     localStorage.clear();
@@ -995,7 +1012,6 @@ function wireOnboarding() {
 
 /* ── Boot ──────────────────────────────────────────────────────────────────── */
 
-renderDontShow();
 renderTemplates();
 renderProviders();
 setSetupStep(1);
@@ -1003,11 +1019,19 @@ renderAgents();
 paintAgentRow();
 renderQuickSheets();
 renderFolders();
-renderSessions();
 renderAgentConfig();
+paintAgentRow();
 wireOnboarding();
 
-/* The dev preview always starts at the ported Welcome screen so the whole
-   flow can be reviewed; "Reset session" replays it from the top. */
-appEl.dataset.stage = "onboarding";
-showScreen("welcome");
+/* Same first-run rule as the app: welcome until setup has been completed once,
+   workspace afterwards. "Reset session" clears the flag and replays setup. */
+const paneOrder = ["home", "explorer", "editor", "shell"];
+const bootPane = paneOrder.indexOf(location.hash.slice(1));
+
+if (localStorage.getItem(STORE_KEY) === "true") {
+  appEl.dataset.stage = "workspace";
+  window.Excode.setPane(bootPane >= 0 ? paneOrder[bootPane] : "home");
+} else {
+  appEl.dataset.stage = "onboarding";
+  showScreen("welcome");
+}

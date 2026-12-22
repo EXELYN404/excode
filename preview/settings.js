@@ -65,6 +65,7 @@
   };
 
   const state = Object.assign({}, DEFAULTS, readStore());
+  window.__excodeSettingsState = state;
 
   function readStore() {
     try {
@@ -78,7 +79,41 @@
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify(state));
     } catch {}
+    apply();
   }
+
+  /* Settings are only real if they change the workspace, so every write paints
+     the current values onto the document. */
+  function apply() {
+    const root = document.documentElement;
+    const app = document.querySelector("#app");
+    if (!app) return;
+
+    root.style.setProperty("--editor-size", `${state.editorSize}px`);
+    root.style.setProperty("--editor-line", `${(state.lineHeight || 1).toFixed(2)}`);
+    root.style.setProperty("--shell-size", `${state.shellSize}px`);
+    root.style.setProperty("--code-tabsize", String([2, 4, 8][state.tabSize] || 4));
+    root.style.setProperty("--ui-scale", String((state.uiScale || 100) / 100));
+
+    app.classList.toggle("no-gutter", !state.lineNumbers);
+    app.classList.toggle("no-wrap", !state.wordWrap);
+    app.classList.toggle("no-completions", !state.completions);
+    app.classList.toggle("no-extrakeys", !state.extraKeys);
+    app.classList.toggle("no-brackets", !state.brackets);
+
+    document.dispatchEvent(new CustomEvent("excode:settings", { detail: { ...state } }));
+  }
+
+  window.ExcodeSettings = {
+    get: () => ({ ...state }),
+    apply,
+    set(patch) {
+      Object.assign(state, patch);
+      save();
+    },
+  };
+
+  document.addEventListener("DOMContentLoaded", () => setTimeout(apply, 0));
 
   /* ── DOM helpers ────────────────────────────────────────────────────────── */
 
