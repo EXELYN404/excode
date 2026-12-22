@@ -699,10 +699,11 @@ function renderAgents() {
   const host = $("#agent-list");
   host.replaceChildren();
   const query = ($("#agent-search")?.value || "").trim().toLowerCase();
+  const acpActive = !!window.ExcodeAcp?.isActive?.();
   AGENTS.forEach((agent, index) => {
     if (query && !`${agent.name} ${agent.meta}`.toLowerCase().includes(query)) return;
     host.append(
-      pickRow(agent, onb.agent === index, () => {
+      pickRow(agent, !acpActive && onb.agent === index, () => {
         onb.agent = index;
         paintAgentRow();
         renderAgents();

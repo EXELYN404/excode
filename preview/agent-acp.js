@@ -206,6 +206,7 @@
       return;
     }
     host.hidden = false;
+    host.append(node("div", "acp-model-label", "Model"));
     const select = node("select", "acp-select");
     state.models.forEach((option) => {
       const item = node("option", "", option.name || option.value);
@@ -454,6 +455,7 @@
     const actions = node("div", "review-actions");
     const decide = async (choice, optionId, label) => {
       card.classList.add("is-settled");
+      card.querySelector(".review-always")?.remove();
       actions.replaceChildren(node("span", "review-done", label));
       const result = await post(API.decision, { id: data.id, choice, optionId });
       if (result.error) toast(result.error, true);
