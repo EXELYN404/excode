@@ -10,8 +10,10 @@ server. Nothing here writes outside the workspace.
 
 from __future__ import annotations
 
+import base64
 import difflib
 import hashlib
+import re
 import json
 import os
 import platform
@@ -83,6 +85,44 @@ def load_registry(force: bool = False) -> dict:
                 _registry_cache, _registry_at = cached, time.time()
                 return cached
             raise
+
+
+ATTACH_DIR = STATE_DIR / "attachments"
+_icon_lock = threading.Lock()
+
+
+def attachment_path(attach_id: str) -> Path | None:
+    """Resolve an upload id to its file, refusing anything outside the store."""
+    if not attach_id or not attach_id.replace("-", "").isalnum():
+        return None
+    target = ATTACH_DIR / attach_id
+    return target if target.is_file() else None
+
+
+def icon_svg(agent_id: str) -> str:
+    """Registry mark for an agent, cached on disk so the list renders offline."""
+    cache = STATE_DIR / "icons" / f"{agent_id}.svg"
+    if cache.exists():
+        try:
+            return cache.read_text("utf-8")
+        except OSError:
+            return ""
+    entry = next((a for a in load_registry().get("agents", []) if a["id"] == agent_id), None)
+    url = (entry or {}).get("icon")
+    if not url:
+        return ""
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            body = response.read().decode("utf-8", "replace")
+    except Exception:
+        return ""
+    if "<svg" not in body:
+        return ""
+    with _icon_lock:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(body, "utf-8")
+    return body
 
 
 def distribution_for(entry: dict, tag: str | None = None) -> tuple[str, dict] | None:
@@ -251,9 +291,12 @@ class Session:
         self._response_cond = threading.Condition()
         self._closed = False
         self.capabilities: dict = {}
+        self.prompt_caps: dict = {}
         self.auth_methods: list[dict] = []
         self.config_options: list[dict] = []
+        self.authenticated = False
         self.busy = False
+        self._auth_url = ""
 
     # ── plumbing ────────────────────────────────────────────────────────────
 
@@ -490,7 +533,7 @@ class Session:
 
     # ── lifecycle ───────────────────────────────────────────────────────────
 
-    def start(self) -> dict:
+    def start(self, create: bool = True) -> dict:
         cmd = self.agent["cmd"]
         args = list(self.agent.get("args") or [])
         env = {
@@ -523,7 +566,30 @@ class Session:
         if "error" in init:
             raise RuntimeError(init["error"].get("message", "initialize failed"))
         self.capabilities = result.get("agentCapabilities", {})
+        self.prompt_caps = self.capabilities.get("promptCapabilities") or {}
         self.auth_methods = result.get("authMethods", [])
+        if not create:
+            self.emit({
+                "type": "prepared",
+                "agent": self.agent.get("name"),
+                "authMethods": self.auth_methods,
+                "promptCapabilities": self.prompt_caps,
+            })
+            return {
+                "prepared": True,
+                "authMethods": self.auth_methods,
+                "promptCapabilities": self.prompt_caps,
+            }
+        return self.ensure_session()
+
+    def ensure_session(self) -> dict:
+        if self.session_id:
+            return {
+                "sessionId": self.session_id,
+                "authMethods": self.auth_methods,
+                "promptCapabilities": self.prompt_caps,
+                "configOptions": self.config_options,
+            }
         session = self.request("session/new", {"cwd": str(self.cwd), "mcpServers": []}, timeout=60)
         if "error" in session:
             raise RuntimeError(session["error"].get("message", "session/new failed"))
@@ -535,11 +601,13 @@ class Session:
             "sessionId": self.session_id,
             "agent": self.agent.get("name"),
             "authMethods": self.auth_methods,
+            "promptCapabilities": self.prompt_caps,
             "configOptions": self.config_options,
         })
         return {
             "sessionId": self.session_id,
             "authMethods": self.auth_methods,
+            "promptCapabilities": self.prompt_caps,
             "configOptions": self.config_options,
         }
 
@@ -549,10 +617,60 @@ class Session:
             return
         for raw in stream:
             line = raw.decode("utf-8", "replace").strip()
-            if line:
-                self.emit({"type": "log", "text": line[:400]})
+            if not line:
+                continue
+            self.emit({"type": "log", "text": line[:400]})
+            link = re.search(r"https?://[^\s\"'<>]+", line)
+            if link and not self._auth_url and ("auth" in line.lower() or "login" in line.lower() or "sign" in line.lower()):
+                self._auth_url = link.group(0)
+                self.emit({"type": "auth", "state": "link", "url": self._auth_url})
 
-    def prompt(self, text: str) -> None:
+    def authenticate(self, method_id: str) -> None:
+        if not self.proc or self.proc.poll() is not None:
+            raise RuntimeError("agent is not running")
+        self.emit({"type": "auth", "state": "starting", "method": method_id})
+
+        def run() -> None:
+            try:
+                reply = self.request("authenticate", {"methodId": method_id}, timeout=900)
+                if "error" in reply:
+                    self.emit({"type": "auth", "state": "error", "message": reply["error"].get("message", "sign-in failed")})
+                    return
+                self.authenticated = True
+                self.emit({"type": "auth", "state": "done", "method": method_id})
+            except Exception as exc:  # noqa: BLE001
+                self.emit({"type": "auth", "state": "error", "message": str(exc)})
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def content(self, text: str, attachments: list[dict] | None) -> list[dict]:
+        parts: list[dict] = []
+        for item in attachments or []:
+            path = Path(item.get("path", ""))
+            if not path.is_file():
+                continue
+            if item.get("kind") == "image" and self.prompt_caps.get("image"):
+                data = base64.b64encode(path.read_bytes()).decode("ascii")
+                parts.append({
+                    "type": "image",
+                    "data": data,
+                    "mimeType": item.get("mime") or "image/png",
+                })
+                continue
+            if item.get("kind") == "image":
+                continue
+            body = path.read_text("utf-8", "replace")[:200000]
+            if self.prompt_caps.get("embeddedContext"):
+                parts.append({
+                    "type": "resource",
+                    "resource": {"uri": path.as_uri(), "mimeType": "text/plain", "text": body},
+                })
+            else:
+                parts.append({"type": "text", "text": f'<file path="{path}">\n{body}\n</file>'})
+        parts.append({"type": "text", "text": text})
+        return parts
+
+    def prompt(self, text: str, attachments: list[dict] | None = None) -> None:
         if not self.session_id:
             raise RuntimeError("no active session")
         self.busy = True
@@ -562,7 +680,7 @@ class Session:
             try:
                 reply = self.request("session/prompt", {
                     "sessionId": self.session_id,
-                    "prompt": [{"type": "text", "text": text}],
+                    "prompt": self.content(text, attachments),
                 }, timeout=1800)
                 if "error" in reply:
                     self.emit({"type": "error", "message": reply["error"].get("message", "prompt failed")})
@@ -638,31 +756,75 @@ class Manager:
         self.session: Session | None = None
         self.lock = threading.Lock()
 
-    def connect(self, agent_id: str, cwd: Path) -> dict:
+    def prepare(self, agent_id: str, cwd: Path) -> dict:
+        """Start the agent and read its capabilities without opening a session."""
         state = installed().get(agent_id)
         if not state:
             raise ValueError("agent is not installed")
         ensure_policy(agent_id)
         with self.lock:
-            if self.session:
-                self.session.close()
-            entry = next((a for a in load_registry().get("agents", []) if a["id"] == agent_id), {})
-            session = Session({
-                "id": agent_id,
-                "name": entry.get("name", agent_id),
-                "cmd": state["cmd"],
-                "args": state.get("args", []),
-            }, cwd)
-            self.session = session
-        info = session.start()
+            session = self.session
+            if not (session and session.agent.get("id") == agent_id and not session._closed):
+                if session:
+                    session.close()
+                entry = next((a for a in load_registry().get("agents", []) if a["id"] == agent_id), {})
+                session = Session({
+                    "id": agent_id,
+                    "name": entry.get("name", agent_id),
+                    "cmd": state["cmd"],
+                    "args": state.get("args", []),
+                }, cwd)
+                self.session = session
+                info = session.start(create=False)
+            else:
+                info = {
+                    "prepared": True,
+                    "authMethods": session.auth_methods,
+                    "promptCapabilities": session.prompt_caps,
+                    "authenticated": session.authenticated,
+                }
         info["agent"] = {"id": agent_id, "name": session.agent["name"]}
         return info
+
+    def connect(self, agent_id: str, cwd: Path) -> dict:
+        self.prepare(agent_id, cwd)
+        with self.lock:
+            session = self.session
+        info = session.ensure_session()
+        info["agent"] = {"id": agent_id, "name": session.agent["name"]}
+        return info
+
+    def verify(self, agent_id: str, cwd: Path) -> dict:
+        """Prove the agent can answer: a throwaway process runs one tiny prompt."""
+        state = installed().get(agent_id)
+        if not state:
+            raise ValueError("agent is not installed")
+        ensure_policy(agent_id)
+        entry = next((a for a in load_registry().get("agents", []) if a["id"] == agent_id), {})
+        probe = Session({
+            "id": agent_id,
+            "name": entry.get("name", agent_id),
+            "cmd": state["cmd"],
+            "args": state.get("args", []),
+        }, cwd)
+        try:
+            probe.start()
+            reply = probe.request("session/prompt", {
+                "sessionId": probe.session_id,
+                "prompt": [{"type": "text", "text": "Reply with the single word OK."}],
+            }, timeout=120)
+            if "error" in reply:
+                return {"ok": False, "message": reply["error"].get("message", "no response")}
+            return {"ok": True, "stopReason": (reply.get("result") or {}).get("stopReason")}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "message": str(exc)}
+        finally:
+            probe.close()
 
     def active(self) -> Session | None:
         return self.session
 
     def disconnect(self) -> None:
-        ensure_policy(agent_id)
         with self.lock:
             if self.session:
                 self.session.close()
