@@ -148,10 +148,62 @@
     return button;
   }
 
-  function codeBlock(code, lang) {
+  /* ── fenced blocks ─────────────────────────────────────────────────────── */
+
+  /* Models write fences in every shape: indented inside a list, with a file
+   * path after the language, four backticks, tildes, or no language at all.
+   * One scanner feeds both the renderer and the apply cards so the two can
+   * never disagree about what counts as code. */
+  const FENCE = /^(\s*)(`{3,}|~{3,})[ \t]*([^\n]*)$/;
+
+  function parseInfo(info) {
+    const parts = String(info || "").trim().split(/\s+/).filter(Boolean);
+    let lang = "";
+    let file = "";
+    parts.forEach((part) => {
+      if (!file && (part.includes("/") || part.includes(".") || part.includes("\\"))) file = part;
+      else if (!lang) lang = part;
+    });
+    return { lang, file };
+  }
+
+  function scanFences(text) {
+    const lines = String(text || "").split("\n");
+    const found = [];
+    let i = 0;
+    while (i < lines.length) {
+      const open = FENCE.exec(lines[i]);
+      if (!open) { i += 1; continue; }
+      const indent = open[1].length;
+      const char = open[2][0];
+      const length = open[2].length;
+      const close = new RegExp(`^\\s*\\${char}{${length},}\\s*$`);
+      const start = i;
+      i += 1;
+      const body = [];
+      while (i < lines.length && !close.test(lines[i])) {
+        let strip = 0;
+        while (strip < indent && lines[i][strip] === " ") strip += 1;
+        body.push(lines[i].slice(strip));
+        i += 1;
+      }
+      const closed = i < lines.length;
+      if (closed) i += 1;
+      const meta = parseInfo(open[3]);
+      found.push({ start, end: i, closed, lang: meta.lang, file: meta.file, code: body.join("\n") });
+    }
+    return found;
+  }
+
+  function blocks(text) {
+    return scanFences(text).map((block) => ({ lang: block.lang, file: block.file, code: block.code }));
+  }
+
+  function codeBlock(code, lang, file) {
     const wrap = el("div", "code-block");
     const head = el("div", "code-head");
     head.append(el("span", "code-lang", (lang || "text").toLowerCase()));
+    if (file) head.append(el("span", "code-path", file));
     head.append(copyButton(code));
     const pre = el("pre", "code-pre");
     const codeEl = el("code", "code-body");
@@ -194,21 +246,16 @@
   function renderMarkdown(text) {
     const frag = document.createDocumentFragment();
     const lines = text.split("\n");
+    const fences = new Map();
+    scanFences(text).forEach((block) => fences.set(block.start, block));
     let i = 0;
     while (i < lines.length) {
       const line = lines[i];
 
-      const fence = /^```(\w+)?\s*$/.exec(line);
+      const fence = fences.get(i);
       if (fence) {
-        const lang = fence[1] || "";
-        const body = [];
-        i += 1;
-        while (i < lines.length && !/^```\s*$/.test(lines[i])) {
-          body.push(lines[i]);
-          i += 1;
-        }
-        i += 1;
-        frag.append(codeBlock(body.join("\n"), lang));
+        frag.append(codeBlock(fence.code, fence.lang, fence.file));
+        i = fence.end;
         continue;
       }
 
@@ -225,7 +272,7 @@
 
       if (/^>\s?/.test(line)) {
         const quote = el("blockquote", "md-quote");
-        while (i < lines.length && /^>\s?/.test(lines[i])) {
+        while (i < lines.length && /^>\s?/.test(lines[i]) && !fences.has(i)) {
           const p = el("p", "");
           inline(lines[i].replace(/^>\s?/, ""), p);
           quote.append(p);
@@ -238,7 +285,7 @@
       if (/^(\s*)([-*+]|\d+\.)\s+/.test(line)) {
         const ordered = /^\s*\d+\.\s+/.test(line);
         const list = el(ordered ? "ol" : "ul", "md-list");
-        while (i < lines.length && /^(\s*)([-*+]|\d+\.)\s+/.test(lines[i])) {
+        while (i < lines.length && /^(\s*)([-*+]|\d+\.)\s+/.test(lines[i]) && !fences.has(i)) {
           const item = el("li", "");
           inline(lines[i].replace(/^\s*([-*+]|\d+\.)\s+/, ""), item);
           list.append(item);
@@ -284,7 +331,7 @@
 
       const para = [line];
       i += 1;
-      while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^```/.test(lines[i])
+      while (i < lines.length && !/^\s*$/.test(lines[i]) && !fences.has(i)
         && !/^(#{1,4})\s+/.test(lines[i]) && !/^>\s?/.test(lines[i])
         && !/^(\s*)([-*+]|\d+\.)\s+/.test(lines[i]) && !/^\|.*\|/.test(lines[i])) {
         para.push(lines[i]);
@@ -431,6 +478,7 @@
 
   window.ExcodeThread = {
     render: renderMarkdown,
+    blocks,
     highlight,
     codeBlock,
     diff: diffView,

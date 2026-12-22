@@ -404,8 +404,8 @@
     }
     wrap.append(body);
     thread.append(wrap);
-    thread.scrollTop = thread.scrollHeight;
     document.querySelector("#home")?.classList.add("has-thread");
+    window.ExcodeScroll?.toBottom(true);
   }
 
   function paintStatus() {
@@ -591,8 +591,7 @@
           requestAnimationFrame(() => {
             ui.queued = false;
             renderInto(ui.answer, ui.text || "");
-            const thread = document.querySelector("#thread");
-            if (thread) thread.scrollTop = thread.scrollHeight;
+            window.ExcodeScroll?.toBottom(false);
           });
         }
         break;
@@ -612,7 +611,7 @@
         }
         break;
       case "decision":
-        paintDecision(ui.decisions, event);
+        paintDecision(ui, event);
         window.Excode?.recordEvent?.({
           type: "decision",
           kind: (event.decision || {}).kind,
@@ -639,6 +638,7 @@
         ui.body.textContent = event.message;
         break;
       case "turn":
+        ui.decisions?.querySelectorAll(".review.is-settled").forEach((card) => card.remove());
         if (ui.text) window.Excode?.recordEvent?.({ type: "assistant", text: ui.text });
         window.Excode?.persistSession?.();
         document.querySelector("#chat-tab")?.classList.remove("is-running");
@@ -658,8 +658,7 @@
       default:
         break;
     }
-    const thread = document.querySelector("#thread");
-    if (thread) thread.scrollTop = thread.scrollHeight;
+    window.ExcodeScroll?.toBottom(false);
   }
 
   function paintSend() {
@@ -704,10 +703,61 @@
     if (event.status) row.dataset.status = event.status;
   }
 
-  function paintDecision(host, event) {
+  /* A decision is a question, not a document. It stays only while it is open,
+   * then leaves the thread; the tool row that follows is the durable record.
+   * Approval mode decides which questions are asked at all. */
+  const answered = new Set();
+
+  function autoChoice(event, data) {
+    if (!window.ExcodeApproval || !window.ExcodeApproval.allows(data.kind)) return null;
+    if (event.mode === "write") return { choice: "accept", optionId: null };
+    const options = data.options || [];
+    const allow = options.find((item) => item.kind === "allow_once")
+      || options.find((item) => item.kind === "allow_always");
+    if (!allow) return null;
+    return { choice: "select", optionId: allow.optionId };
+  }
+
+  /* The tool event has usually drawn a row already. Mark that row instead of
+   * stacking a second one, so one action stays one line. */
+  function logAuto(ui, data, note) {
+    if (!ui || !ui.tools) return;
+    const title = data.title || "Action";
+    const existing = [...ui.tools.querySelectorAll(".act:not(.is-auto)")]
+      .find((row) => row.querySelector(".act-title")?.textContent === title);
+    const row = existing || node("div", "act");
+    row.classList.add("is-auto");
+    if (!existing) {
+      row.append(node("span", "act-dot"));
+      row.append(node("span", "act-kind", String(data.kind || "tool").toLowerCase()));
+      row.append(node("span", "act-title", title));
+      ui.tools.append(row);
+    }
+    if (!row.querySelector(".act-auto-note")) {
+      row.append(node("span", "act-auto-note", note));
+    }
+  }
+
+  function paintDecision(ui, event) {
+    const host = ui.decisions;
     const data = event.decision || {};
+    const id = data.id;
+    if (id && answered.has(id)) return;
+
+    const auto = id ? autoChoice(event, data) : null;
+    if (auto) {
+      answered.add(id);
+      logAuto(ui, data, "auto");
+      post(API.decision, { id, choice: auto.choice, optionId: auto.optionId })
+        .then((result) => {
+          if (result.error) toast(result.error, true);
+        })
+        .catch(() => toast("Could not reach the agent", true));
+      return;
+    }
+
     const card = node("div", "review");
-    card.dataset.id = data.id;
+    if (id) card.dataset.id = id;
 
     const where = (data.locations || []).map((item) => shortPath(item.path)).join(" ");
     const rawTitle = String(data.title || "Approval needed");
@@ -736,11 +786,17 @@
     }
 
     const actions = node("div", "review-actions");
-    const decide = async (choice, optionId, label) => {
+    const settle = (label) => {
+      answered.add(id);
       card.classList.add("is-settled");
       card.querySelector(".review-always")?.remove();
       actions.replaceChildren(node("span", "review-done", label));
-      const result = await post(API.decision, { id: data.id, choice, optionId });
+      window.setTimeout(() => card.classList.add("is-leaving"), 320);
+      window.setTimeout(() => card.remove(), 720);
+    };
+    const decide = async (choice, optionId, label) => {
+      settle(label);
+      const result = await post(API.decision, { id, choice, optionId });
       if (result.error) toast(result.error, true);
     };
     const button = (label, className, run) => {
@@ -764,12 +820,19 @@
       if (never) actions.append(button("Reject", "is-reject", () => decide("select", never.optionId, "Rejected")));
       if (once) actions.append(button("Approve", "is-approve", () => decide("select", once.optionId, "Approved")));
       if (!once && !never) actions.append(button("Reject", "is-reject", () => decide("reject", null, "Rejected")));
+      if (!once && always) actions.append(button("Approve", "is-approve", () => decide("select", always.optionId, "Approved")));
       card.append(actions);
       if (always) {
         card.append(button("Always allow this session", "review-always", () => decide("select", always.optionId, "Always allowed")));
       }
     }
-    host.append(card);
+
+    /* The agent can ask again while the first card is still open. Replacing by
+     * id keeps one card per question instead of a stack of duplicates. */
+    const existing = id ? host.querySelector(`.review[data-id="${id}"]`) : null;
+    if (existing) existing.replaceWith(card);
+    else host.append(card);
+    window.ExcodeScroll?.toBottom(true);
   }
 
   function wireTabs() {
@@ -815,7 +878,7 @@
       state.seq = snapshot.seq || 0;
       state.installed = snapshot.installed || {};
       if (snapshot.active) {
-        state.active = { id: snapshot.agent, name: snapshot.agent };
+        state.active = { id: snapshot.agent || "agent", name: snapshot.agent || "Agent" };
         const modelOption = (snapshot.configOptions || []).find((option) => option.id === "model");
         state.models = (modelOption && modelOption.options) || [];
         state.model = (modelOption && modelOption.currentValue) || "";

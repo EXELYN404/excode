@@ -464,22 +464,15 @@ function renderStoredSession(session) {
       thread.append(row);
       return;
     }
-    if (event.type === "decision" && event.title) {
-      const card = el("div", "review is-settled");
-      const head = el("div", "review-head");
-      head.append(el("span", "review-kind", String(event.kind || "edit").toUpperCase()));
-      head.append(el("span", "review-title", event.title));
-      card.append(head);
-      card.append(el("div", "review-body is-flat", event.choice || "Settled"));
-      thread.append(card);
-    }
+    /* Approvals were answered inside the turn they belong to. Replaying them
+     * as cards buries the conversation, so the tool rows carry the record. */
   });
   if (!session.events || !session.events.length) {
     const empty = el("div", "thread-empty", "This session has no turns yet.");
     thread.append(empty);
   }
   $("#home").classList.toggle("has-thread", !!thread.childElementCount);
-  thread.scrollTop = thread.scrollHeight;
+  ThreadScroll.toBottom(true);
 }
 
 function resumeSession(id) {
@@ -1404,6 +1397,58 @@ $("#term-close").addEventListener("click", () => setPane("editor"));
 const thread = $("#thread");
 const composer = $("#composer");
 
+/* One scroll policy for the conversation: stay pinned to the newest line while
+ * content grows, and let go the moment the reader scrolls up. Watching the
+ * subtree is what keeps the last frame of a streamed answer visible — a single
+ * scroll call after append lands short, because markdown, code blocks and
+ * wrapping all add height afterwards. */
+const ThreadScroll = (() => {
+  let host = null;
+  let pinned = true;
+  let queued = false;
+
+  function distance() {
+    if (!host) return 0;
+    return host.scrollHeight - host.clientHeight - host.scrollTop;
+  }
+
+  function pin() {
+    queued = false;
+    if (!host) return;
+    host.scrollTop = host.scrollHeight;
+  }
+
+  function schedule() {
+    if (!pinned || queued) return;
+    queued = true;
+    requestAnimationFrame(pin);
+  }
+
+  function attach(node) {
+    if (!node) return;
+    host = node;
+    host.addEventListener("scroll", () => {
+      pinned = distance() <= 48;
+    }, { passive: true });
+    new MutationObserver(schedule).observe(host, { childList: true, subtree: true, characterData: true });
+    new ResizeObserver(() => {
+      if (pinned) schedule();
+    }).observe(host);
+  }
+
+  return {
+    attach,
+    toBottom(force) {
+      if (force) pinned = true;
+      if (pinned) schedule();
+    },
+    pinned: () => pinned,
+  };
+})();
+
+ThreadScroll.attach(thread);
+window.ExcodeScroll = ThreadScroll;
+
 function msgLabel(text) {
   const label = el("div", "msg-label");
   const acp = window.ExcodeAcp;
@@ -1429,7 +1474,7 @@ function addMessage(role, content) {
   wrap.append(body);
   thread.append(wrap);
   $("#home").classList.add("has-thread");
-  thread.scrollTop = thread.scrollHeight;
+  ThreadScroll.toBottom(true);
   return body;
 }
 
@@ -1497,6 +1542,46 @@ function resetThread() {
   composer.style.height = "auto";
 }
 
+const APPROVAL_KEY = "excode-approval";
+const APPROVAL_MODES = ["manual", "normal", "auto"];
+const APPROVAL_LABEL = { manual: "Manual", normal: "Normal", auto: "Auto" };
+const APPROVAL_HINT = {
+  manual: "Approval: every action waits for you",
+  normal: "Approval: reads run on their own, writes and commands wait",
+  auto: "Approval: the agent acts without asking",
+};
+const READ_ONLY_KIND = /^(read|fetch|search|list|glob|grep|inspect|view|think|plan)/;
+
+function approvalMode() {
+  const stored = localStorage.getItem(APPROVAL_KEY);
+  return APPROVAL_MODES.includes(stored) ? stored : "normal";
+}
+
+function approvalAllows(kind) {
+  const mode = approvalMode();
+  if (mode === "auto") return true;
+  if (mode === "normal") return READ_ONLY_KIND.test(String(kind || "").toLowerCase());
+  return false;
+}
+
+function paintApproval() {
+  const button = $("#approval");
+  const label = $("#approval-label");
+  if (!button || !label) return;
+  const mode = approvalMode();
+  button.dataset.mode = mode;
+  button.title = APPROVAL_HINT[mode];
+  button.classList.toggle("is-on", mode !== "normal");
+  label.textContent = APPROVAL_LABEL[mode];
+}
+
+function cycleApproval() {
+  const next = APPROVAL_MODES[(APPROVAL_MODES.indexOf(approvalMode()) + 1) % APPROVAL_MODES.length];
+  localStorage.setItem(APPROVAL_KEY, next);
+  paintApproval();
+  toast(APPROVAL_HINT[next]);
+}
+
 const AGENT_KEY = "excode-agent";
 
 function agentKind() {
@@ -1534,7 +1619,7 @@ function noticeTurn(text) {
   });
   wrap.append(action);
   thread.append(wrap);
-  thread.scrollTop = thread.scrollHeight;
+  ThreadScroll.toBottom(true);
 }
 
 function workspaceContext() {
@@ -1553,21 +1638,8 @@ function workspaceContext() {
 const BLOCK_LANGS = { html: "index.html", css: "styles.css", js: "app.js", lyn: "main.lyn", json: "config.json", md: "NOTES.md" };
 
 function parseBlocks(text) {
-  const blocks = [];
-  const re = /```([^\n]*)\n([\s\S]*?)```/g;
-  let match;
-  while ((match = re.exec(text))) {
-    const info = (match[1] || "").trim();
-    const parts = info.split(/\s+/).filter(Boolean);
-    let lang = "";
-    let file = "";
-    parts.forEach((part) => {
-      if (part.includes("/") || part.includes(".")) file = part;
-      else lang = part;
-    });
-    blocks.push({ lang, file, code: match[2] });
-  }
-  return blocks;
+  if (window.ExcodeThread && window.ExcodeThread.blocks) return window.ExcodeThread.blocks(text);
+  return [];
 }
 
 function countDiff(before, after) {
@@ -1604,10 +1676,8 @@ async function renderApplyCards(body, text) {
     head.append(el("span", "apply-stat", before ? `+${added} −${removed}` : `new · ${block.code.split("\n").length} lines`));
     card.append(head);
 
-    const preview = el("pre", "apply-preview");
-    preview.textContent = block.code.split("\n").slice(0, 14).join("\n") + (block.code.split("\n").length > 14 ? "\n…" : "");
-    card.append(preview);
-
+    /* The fenced block above already shows the content; the card carries the
+     * path, the diff size and the decision. */
     const actions = el("div", "apply-actions");
     const accept = el("button", "apply-accept", "Accept");
     accept.type = "button";
@@ -1616,25 +1686,36 @@ async function renderApplyCards(body, text) {
     actions.append(reject, accept);
     card.append(actions);
 
-    reject.addEventListener("click", () => {
-      card.classList.add("is-rejected");
-      actions.replaceChildren(el("span", "apply-done", "Rejected"));
-    });
-    accept.addEventListener("click", async () => {
+    const write = async () => {
       const res = await apiPost("/api/file", { path: target, content: block.code });
-      if (res.error) return toast(res.error, true);
+      if (res.error) {
+        toast(res.error, true);
+        return false;
+      }
       DOCS[target] = block.code;
       state.dirty.delete(target);
       actions.replaceChildren(el("span", "apply-done", `Written · ${target}`));
       card.classList.add("is-accepted");
       await loadTree();
-      toast(`Applied ${target}`);
+      return true;
+    };
+
+    reject.addEventListener("click", () => {
+      card.classList.add("is-rejected");
+      actions.replaceChildren(el("span", "apply-done", "Rejected"));
+    });
+    accept.addEventListener("click", async () => {
+      if (await write()) toast(`Applied ${target}`);
     });
 
     wrap.append(card);
+    if (window.ExcodeApproval && window.ExcodeApproval.auto()) {
+      card.classList.add("is-auto");
+      if (await write()) toast(`Auto-applied ${target}`);
+    }
   }
   body.after(wrap);
-  thread.scrollTop = thread.scrollHeight;
+  ThreadScroll.toBottom(true);
 }
 
 async function streamApi(cfg, prompt, body) {
@@ -1691,7 +1772,7 @@ async function streamApi(cfg, prompt, body) {
         } else {
           body.textContent = answer;
         }
-        thread.scrollTop = thread.scrollHeight;
+        ThreadScroll.toBottom(false);
       }
     }
   }
@@ -1861,6 +1942,7 @@ $("#run-model").addEventListener("change", async (event) => {
   if (!acp || agentKind() !== "acp" || !acp.isActive()) return;
   if (await acp.setModel(event.target.value)) toast("Model switched");
 });
+$("#approval")?.addEventListener("click", cycleApproval);
 $("#mode").addEventListener("click", () => {
   const pill = $("#mode");
   const next = pill.textContent.trim().startsWith("Agent") ? "Ask" : "Agent";
@@ -1909,6 +1991,7 @@ $("#settings-scrim").addEventListener("click", () => {
 /* ── Boot ──────────────────────────────────────────────────────────────────── */
 
 buildKeys();
+paintApproval();
 setAgentConfig(agentConfig());
 startSession();
 paintAttachState();
@@ -1928,6 +2011,13 @@ window.addEventListener("hashchange", () => {
   const i = PANES.indexOf(location.hash.slice(1));
   if (i >= 0) setPane(PANES[i]);
 });
+
+window.ExcodeApproval = {
+  mode: approvalMode,
+  allows: approvalAllows,
+  auto: () => approvalMode() === "auto",
+  cycle: cycleApproval,
+};
 
 window.Excode = {
   termSize: () => ({ cols: term.state.cols, rows: term.state.rows }),

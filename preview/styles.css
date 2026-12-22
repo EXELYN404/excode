@@ -905,6 +905,41 @@ svg { display: block; }
   padding: 6px 8px;
 }
 
+/* Approval mode: the label is the state, the dot carries the colour. */
+.approvalbtn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid #262626;
+  border-radius: 6px;
+  background: #101010;
+  color: #a8a8a8;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+}
+
+.approvalbtn:active { background: #191919; }
+
+.approval-dot {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: #8a8a8a;
+}
+
+.approvalbtn[data-mode="manual"] { color: #dfae6b; border-color: #3a2f22; }
+.approvalbtn[data-mode="manual"] .approval-dot { background: #dfae6b; }
+
+.approvalbtn[data-mode="auto"] { color: #77d29a; border-color: #233a2b; }
+.approvalbtn[data-mode="auto"] .approval-dot { background: #77d29a; }
+
 .cbtn {
   display: flex;
   align-items: center;
@@ -2245,6 +2280,8 @@ button.statusitem:active { background: var(--bg-hover); }
 .apply-title { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-subtle); }
 .apply-card { border: 1px solid #232323; border-radius: 10px; background: #0d0d0d; overflow: hidden; }
 .apply-card.is-accepted { border-color: #2f5f38; }
+.apply-card.is-auto { border-color: #233a2b; }
+.apply-card.is-auto .apply-stat { color: #77d29a; }
 .apply-card.is-rejected { opacity: .55; }
 .apply-head { display: flex; align-items: center; gap: 7px; padding: 8px 10px; border-bottom: 1px solid #1b1b1b; }
 .apply-path { font: 11.5px var(--font-mono); color: var(--fg-default); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2374,6 +2411,35 @@ button.statusitem:active { background: var(--bg-hover); }
 
 .review { margin-top: 10px; padding: 14px; border-radius: 16px; border: 1px solid #262626; background: #0d0d0d; }
 .review.is-settled { opacity: .7; }
+
+/* An answered decision folds away so the thread keeps only the work log. */
+.review.is-leaving {
+  animation: review-out .36s cubic-bezier(.4, 0, .2, 1) forwards;
+  pointer-events: none;
+}
+
+@keyframes review-out {
+  from { opacity: .7; transform: none; }
+  to { opacity: 0; transform: translateY(-6px) scale(.985); margin-top: 0; max-height: 0; padding-top: 0; padding-bottom: 0; border-width: 0; }
+}
+
+.act.is-auto {
+  border-style: dashed;
+  border-color: #233a2b;
+}
+
+.act.is-auto .act-kind { color: #77d29a; }
+
+.act.is-auto .act-path { color: #5f7d68; }
+.act-auto-note {
+  margin-left: auto;
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: #5f7d68;
+}
 .review-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .review-kind {
   flex: none; padding: 3px 6px; border-radius: 5px; background: #f999021a;
@@ -2485,6 +2551,12 @@ button.statusitem:active { background: var(--bg-hover); }
   padding: 5px 8px 5px 11px; background: #101010; border-bottom: 1px solid #1c1c1c;
 }
 .code-lang { font-family: var(--font-mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-subtle); }
+.code-path {
+  flex: 1; min-width: 0; margin-left: 2px;
+  font-family: var(--font-mono); font-size: 10.5px; color: #8e8e8e;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.code-head .code-copy { flex: none; }
 .code-copy {
   border: 1px solid #262626; background: #161616; color: var(--fg-muted); border-radius: 6px;
   font: inherit; font-size: 10.5px; padding: 3px 8px; cursor: pointer;
