@@ -64,22 +64,50 @@ const DOCS = {};
 
 
 let TREE = [];
+const DIRS = new Map();
 
-function adopt(nodes, previous) {
-  const open = new Map();
-  const collect = (list) => list.forEach((node) => {
-    if (node.dir) {
-      open.set(node.path, node.open);
-      if (node.children) collect(node.children);
+function openDirs() {
+  const open = new Set();
+  const mark = (nodes) => nodes.forEach((node) => {
+    if (!node.dir) return;
+    if (node.open) open.add(node.path);
+    const kids = DIRS.get(node.path);
+    if (kids) mark(kids);
+  });
+  mark(TREE);
+  return open;
+}
+
+function applyOpen(nodes, open) {
+  nodes.forEach((node) => {
+    if (!node.dir) return;
+    node.open = open.has(node.path);
+    const kids = DIRS.get(node.path);
+    if (kids) applyOpen(kids, open);
+  });
+}
+
+async function loadDir(path, force) {
+  if (!force && DIRS.has(path)) return DIRS.get(path);
+  const res = await apiGet("/api/tree", { path, depth: 1 });
+  if (res.error) throw new Error(res.error);
+  const nodes = (res.tree || []).map((node) => ({ ...node, open: false }));
+  DIRS.set(path, nodes);
+  return nodes;
+}
+
+async function hydrate(nodes, open) {
+  for (const node of nodes) {
+    if (!node.dir) continue;
+    node.open = open.has(node.path);
+    if (!node.open) continue;
+    try {
+      await hydrate(await loadDir(node.path), open);
+    } catch (err) {
+      node.open = false;
+      toast(`${node.path}: ${err.message}`, true);
     }
-  });
-  if (previous) collect(previous);
-  const map = (list) => list.map((node) => {
-    const next = { ...node, open: open.has(node.path) ? open.get(node.path) : !!node.dir && node.path.split("/").length <= 2 };
-    if (node.children) next.children = map(node.children);
-    return next;
-  });
-  return map(nodes);
+  }
 }
 
 function openTreeMenu(node, x, y) {
@@ -200,15 +228,18 @@ async function deletePath(path, isDir) {
 }
 
 async function loadTree() {
+  const open = openDirs();
+  DIRS.clear();
   try {
-    const res = await apiGet("/api/tree");
+    const res = await apiGet("/api/tree", { depth: 1 });
     if (res.error) throw new Error(res.error);
     if (res.root) state.root = res.root;
-    TREE = adopt(res.tree || [], TREE);
+    TREE = (res.tree || []).map((node) => ({ ...node, open: false }));
   } catch (err) {
     toast(`Workspace unavailable: ${err.message}`, true);
     TREE = [];
   }
+  await hydrate(TREE, open);
   renderTree();
   return TREE;
 }
@@ -253,10 +284,275 @@ function islandCards() {
   ];
 }
 
+
+
+/* ── Attachments ───────────────────────────────────────────────────────────── */
+
+const attachButton = $("#attach");
+const attachInput = $("#attach-input");
+const attachStrip = $("#attachments");
+const pending = [];
+
+const TEXT_EXT = [".lyn", ".md", ".txt", ".json", ".jsonc", ".js", ".ts", ".tsx", ".jsx", ".py", ".sh", ".css", ".html", ".yml", ".yaml", ".toml", ".rs", ".go", ".c", ".h", ".csv", ".log"];
+
+function attachSupport() {
+  const acp = window.ExcodeAcp;
+  if (acp && acp.isActive()) {
+    const caps = acp.capabilities() || {};
+    return { image: !!caps.image, text: true, agent: acp.name() };
+  }
+  const cfg = agentConfig();
+  if (!cfg) return { image: false, text: false, agent: "" };
+  return { image: Boolean(cfg.vision), text: true, agent: cfg.name };
+}
+
+function prettySize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function paintAttachState() {
+  const support = attachSupport();
+  const any = support.image || support.text;
+  attachButton.setAttribute("aria-disabled", String(!any));
+  attachButton.classList.toggle("is-off", !any);
+  const accept = [support.text ? TEXT_EXT.join(",") : "", support.image ? "image/*" : ""].filter(Boolean).join(",");
+  attachInput.accept = accept;
+  attachStrip.hidden = pending.length === 0;
+  attachButton.title = any
+    ? support.image ? "Attach files or images" : "Attach text files"
+    : "Attachments are unavailable for this agent";
+}
+
+function paintAttachments() {
+  attachStrip.replaceChildren();
+  pending.forEach((item) => {
+    const chip = el("div", "attach-chip");
+    if (item.kind === "image" && item.preview) {
+      const img = el("img", "attach-thumb");
+      img.src = item.preview;
+      img.alt = "";
+      chip.append(img);
+    } else {
+      chip.append(el("span", "attach-ext", (item.name.split(".").pop() || "file").slice(0, 4)));
+    }
+    const text = el("span", "attach-name");
+    text.append(el("b", "", item.name));
+    text.append(el("span", "", prettySize(item.size)));
+    chip.append(text);
+    const remove = el("button", "attach-remove", "\u00d7");
+    remove.type = "button";
+    remove.setAttribute("aria-label", `Remove ${item.name}`);
+    remove.addEventListener("click", () => {
+      const at = pending.indexOf(item);
+      if (at >= 0) pending.splice(at, 1);
+      paintAttachments();
+      paintAttachState();
+    });
+    chip.append(remove);
+    attachStrip.append(chip);
+  });
+  attachStrip.hidden = pending.length === 0;
+}
+
+async function addFiles(files) {
+  const support = attachSupport();
+  for (const file of files) {
+    const isImage = file.type.startsWith("image/");
+    if (isImage && !support.image) {
+      toast(`${support.agent || "This agent"} accepts text prompts only, so images cannot be attached.`, true);
+      continue;
+    }
+    if (!isImage && !support.text) {
+      toast(`${support.agent || "This agent"} does not accept file attachments.`, true);
+      continue;
+    }
+    if (file.size > 12 * 1024 * 1024) {
+      toast(`${file.name} is larger than the 12 MB attachment limit.`, true);
+      continue;
+    }
+    const data = await readAsDataURL(file);
+    const res = await apiPost("/api/upload", { name: file.name, mime: file.type || "text/plain", data });
+    if (res.error) {
+      toast(res.error, true);
+      continue;
+    }
+    pending.push({ ...res, preview: isImage ? data : "" });
+  }
+  paintAttachments();
+  paintAttachState();
+}
+
+function readAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("the file could not be read"));
+    reader.readAsDataURL(file);
+  });
+}
+
+attachButton.addEventListener("click", () => {
+  const support = attachSupport();
+  if (!support.image && !support.text) {
+    const named = support.agent ? `${support.agent} is not connected` : "No agent is connected";
+    toast(`${named}. Attachments become available once an agent that accepts them is running.`, true);
+    return;
+  }
+  attachInput.value = "";
+  attachInput.click();
+});
+
+attachInput.addEventListener("change", () => {
+  if (attachInput.files && attachInput.files.length) addFiles([...attachInput.files]);
+});
+
+function takeAttachments() {
+  const items = pending.splice(0, pending.length);
+  paintAttachments();
+  paintAttachState();
+  return items;
+}
+
+function describeAttachments() {
+  return pending
+    .map((item) => (item.kind === "image" ? `- image: ${item.name}` : `- file: ${item.name}`))
+    .join("\n");
+}
+
+/* ── Sessions ──────────────────────────────────────────────────────────────── */
+
+function agentLabelNow() {
+  const acp = window.ExcodeAcp;
+  if (acp && acp.isActive()) return acp.name();
+  const cfg = agentConfig();
+  return cfg ? cfg.name : "agent";
+}
+
+function startSession() {
+  if (window.ExcodeThread) window.ExcodeThread.start(agentLabelNow());
+}
+
+function recordEvent(event) {
+  if (window.ExcodeThread) window.ExcodeThread.note(event);
+}
+
+function persistSession() {
+  if (window.ExcodeThread) window.ExcodeThread.persist();
+  paintHistory();
+}
+
+function renderStoredSession(session) {
+  thread.replaceChildren();
+  (session.events || []).forEach((event) => {
+    if (event.type === "user") {
+      addMessage("You", event.text || "");
+      return;
+    }
+    if (event.type === "assistant") {
+      const body = addMessage(session.agent || "agent", "");
+      if (window.ExcodeThread) body.append(window.ExcodeThread.render(event.text || ""));
+      else body.textContent = event.text || "";
+      return;
+    }
+    if (event.type === "tool" && event.title) {
+      const row = el("div", "act");
+      row.append(el("span", "act-dot"));
+      row.append(el("span", "act-kind", event.kind || "tool"));
+      row.append(el("span", "act-title", event.title));
+      thread.append(row);
+      return;
+    }
+    if (event.type === "decision" && event.title) {
+      const card = el("div", "review is-settled");
+      const head = el("div", "review-head");
+      head.append(el("span", "review-kind", String(event.kind || "edit").toUpperCase()));
+      head.append(el("span", "review-title", event.title));
+      card.append(head);
+      card.append(el("div", "review-body is-flat", event.choice || "Settled"));
+      thread.append(card);
+    }
+  });
+  if (!session.events || !session.events.length) {
+    const empty = el("div", "thread-empty", "This session has no turns yet.");
+    thread.append(empty);
+  }
+  $("#home").classList.toggle("has-thread", !!thread.childElementCount);
+  thread.scrollTop = thread.scrollHeight;
+}
+
+function resumeSession(id) {
+  const store = window.ExcodeThread;
+  if (!store) return;
+  const session = id ? store.find(id) : store.list()[0];
+  if (!session) return false;
+  store.adopt(session);
+  renderStoredSession(session);
+  closeDrawer();
+  return true;
+}
+
+function newSession() {
+  closeDrawer();
+  resetThread();
+  startSession();
+  setPane("home");
+  requestAnimationFrame(() => composer.focus());
+}
+
+function paintHistory() {
+  const host = $("#history-list");
+  if (!host || !window.ExcodeThread) return;
+  host.replaceChildren();
+  const list = window.ExcodeThread.list();
+  if (!list.length) {
+    host.append(el("p", "drawer-empty", "No conversations yet. Send a prompt and it will be saved here."));
+    return;
+  }
+  list.forEach((session) => {
+    const row = el("button", "drawer-row");
+    row.type = "button";
+    const title = el("span", "drawer-row-title", session.title || "Untitled session");
+    const meta = el("span", "drawer-row-meta", `${session.agent || "agent"} · ${relativeTime(session.at)} · ${session.events.length} events`);
+    row.append(title, meta);
+    row.addEventListener("click", () => resumeSession(session.id));
+    host.append(row);
+  });
+}
+
+function relativeTime(at) {
+  const diff = Math.max(0, Date.now() - (at || Date.now()));
+  const mins = Math.round(diff / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
+
+function openDrawer() {
+  const drawer = $("#history-drawer");
+  if (!drawer) return;
+  paintHistory();
+  drawer.hidden = false;
+}
+
+function closeDrawer() {
+  const drawer = $("#history-drawer");
+  if (drawer) drawer.hidden = true;
+}
+
+function syncSessionControls() {
+  const split = $("#chat-history");
+  if (split) split.hidden = state.pane !== "home";
+}
+
 /* ── Panes ─────────────────────────────────────────────────────────────────── */
 
 function setPane(name) {
   state.pane = name;
+  syncSessionControls();
   $$(".pane").forEach((pane) => pane.classList.toggle("is-active", pane.dataset.pane === name));
   $$("#titlebar-actions .tabbtn").forEach((btn) => btn.classList.toggle("is-active", btn.dataset.pane === name));
   if (name !== "editor") hideCompletions();
@@ -314,13 +610,23 @@ function renderTree() {
       const name = el("span", `tree-name${node.name.startsWith(".") ? " is-dim" : ""}`, node.name);
       row.append(name);
 
-      row.addEventListener("click", () => {
-        if (node.dir) {
-          node.open = !node.open;
-          renderTree();
-        } else {
+      row.addEventListener("click", async () => {
+        if (!node.dir) {
           openFile(node.path);
+          return;
         }
+        node.open = !node.open;
+        renderTree();
+        if (!node.open || DIRS.has(node.path)) return;
+        const row = treeEl.querySelector(`.tree-row[data-path="${CSS.escape(node.path)}"]`);
+        row?.classList.add("is-loading");
+        try {
+          await loadDir(node.path);
+        } catch (err) {
+          node.open = false;
+          toast(`${node.path}: ${err.message}`, true);
+        }
+        renderTree();
       });
       row.addEventListener("contextmenu", (e) => {
         e.preventDefault();
@@ -335,17 +641,11 @@ function renderTree() {
       row.addEventListener("touchmove", () => clearTimeout(hold), { passive: true });
 
       treeEl.append(row);
-      if (node.dir && node.open && node.children) walk(node.children, depth + 1);
+      const kids = node.dir && node.open ? DIRS.get(node.path) : null;
+      if (kids) walk(kids, depth + 1);
     });
   };
   walk(TREE, 0);
-}
-
-function markPaths(nodes, prefix = "") {
-  nodes.forEach((node) => {
-    node.path = prefix ? `${prefix}/${node.name}` : node.name;
-    if (node.children) markPaths(node.children, node.path);
-  });
 }
 
 /* ── Tabs ──────────────────────────────────────────────────────────────────── */
@@ -934,7 +1234,11 @@ function addMessage(role, content) {
   const wrap = el("div", "msg");
   wrap.append(msgLabel(role));
   const body = el("div", "msg-body");
-  body.textContent = content;
+  if (content && window.ExcodeThread && role !== "You") {
+    body.append(window.ExcodeThread.render(content));
+  } else {
+    body.textContent = content;
+  }
   wrap.append(body);
   thread.append(wrap);
   $("#home").classList.add("has-thread");
@@ -1052,7 +1356,8 @@ function workspaceContext() {
   const walk = (nodes, depth) => nodes.forEach((node) => {
     if (rows.length > 60) return;
     rows.push(`${"  ".repeat(depth)}${node.name}${node.dir ? "/" : ""}`);
-    if (node.dir && node.open && node.children) walk(node.children, depth + 1);
+    const kids = node.dir && node.open ? DIRS.get(node.path) : null;
+    if (kids) walk(kids, depth + 1);
   });
   walk(TREE, 0);
   return `${active}\nWorkspace root: ${state.root || "workspace"}\nTree:\n${rows.join("\n")}`;
@@ -1194,7 +1499,11 @@ async function streamApi(cfg, prompt, body) {
       if (payload.error) throw new Error(payload.error);
       if (payload.delta) {
         answer += payload.delta;
-        body.textContent = answer;
+        if (window.ExcodeThread) {
+          body.replaceChildren(window.ExcodeThread.render(answer));
+        } else {
+          body.textContent = answer;
+        }
         thread.scrollTop = thread.scrollHeight;
       }
     }
@@ -1202,6 +1511,8 @@ async function streamApi(cfg, prompt, body) {
   state.history.push({ role: "assistant", content: answer });
   if (!answer) body.textContent = "The endpoint returned no content.";
   else await renderApplyCards(body, answer);
+  recordEvent({ type: "assistant", text: answer });
+  persistSession();
 }
 
 async function runCliAgent(cfg, prompt, body) {
@@ -1242,9 +1553,13 @@ async function sendMessage() {
   composer.value = "";
   composer.style.height = "auto";
   addMessage("You", text);
+  recordEvent({ type: "user", text });
+
+  const files = takeAttachments();
+  const support = attachSupport();
 
   if (agentKind() === "acp" && window.ExcodeAcp && window.ExcodeAcp.isActive()) {
-    window.ExcodeAcp.send(text);
+    window.ExcodeAcp.send(text, files);
     return;
   }
 
@@ -1256,10 +1571,15 @@ async function sendMessage() {
 
   const body = addMessage(cfg.name, "");
   body.classList.add("is-streaming");
+  let prompt = text;
+  if (files.length) {
+    const named = files.map((item) => `${item.name} (${prettySize(item.size)})`).join(", ");
+    prompt = `${text}\n\nAttached: ${named}`;
+  }
   try {
-    if (cfg.type === "api") await streamApi(cfg, text, body);
-    else if (cfg.type === "socket") await callSocketAgent(cfg, text, body);
-    else await runCliAgent(cfg, text, body);
+    if (cfg.type === "api") await streamApi(cfg, prompt, body);
+    else if (cfg.type === "socket") await callSocketAgent(cfg, prompt, body);
+    else await runCliAgent(cfg, prompt, body);
   } catch (err) {
     body.classList.remove("is-streaming");
     body.classList.add("is-notice");
@@ -1287,9 +1607,18 @@ composer.addEventListener("input", () => {
 });
 
 $("#new-chat").addEventListener("click", () => {
-  resetThread();
+  newSession();
   $("#sheet-run").hidden = true;
 });
+
+$("#new-session").addEventListener("click", newSession);
+$("#chat-tab").addEventListener("click", () => {
+  setPane("home");
+  if (!thread.childElementCount) resumeSession();
+});
+$("#chat-history").addEventListener("click", openDrawer);
+$("#history-new").addEventListener("click", newSession);
+$$("#history-drawer [data-close]").forEach((node) => node.addEventListener("click", closeDrawer));
 
 function paintRunSheet() {
   const acp = window.ExcodeAcp;
@@ -1391,6 +1720,9 @@ $("#settings-scrim").addEventListener("click", () => {
 
 buildKeys();
 setAgentConfig(agentConfig());
+startSession();
+paintAttachState();
+syncSessionControls();
 loadTree();
 renderTree();
 renderTabs();
@@ -1407,7 +1739,11 @@ window.addEventListener("hashchange", () => {
   if (i >= 0) setPane(PANES[i]);
 });
 
-window.Excode = { setPane, openFile, resetThread, renderIsland, saveActive, loadTree, setAgentConfig };
+window.Excode = {
+  setPane, openFile, resetThread, renderIsland, saveActive, loadTree, setAgentConfig,
+  addMessage, newSession, resumeSession, persistSession, recordEvent, paintHistory,
+  syncSessionControls, openDrawer, closeDrawer, paintAttachState,
+};
 
 $("#save-file").addEventListener("click", saveActive);
 $("#new-file").addEventListener("click", () => createFile(""));
