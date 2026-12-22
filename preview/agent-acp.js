@@ -62,11 +62,13 @@
     row.dataset.id = agent.id;
 
     if (agent.icon) {
-      const img = node("img", "acp-icon");
-      img.src = agent.icon;
-      img.alt = "";
-      img.loading = "lazy";
-      row.append(img);
+      const plate = node("span", "acp-icon");
+      const mark = node("img", "acp-mark");
+      mark.src = agent.icon;
+      mark.alt = "";
+      mark.loading = "lazy";
+      plate.append(mark);
+      row.append(plate);
     } else {
       row.append(node("span", "acp-icon acp-icon-fallback", (agent.name || "?").slice(0, 1)));
     }
@@ -137,7 +139,7 @@
   }
 
   function adopt(agent, session) {
-    state.active = { id: agent.id, name: agent.name };
+    state.active = { id: agent.id, name: agent.name, icon: agent.icon || "" };
     localStorage.removeItem("excode-agent");
     localStorage.setItem("excode-agent-kind", "acp");
     const modelOption = (session.configOptions || []).find((option) => option.id === "model");
@@ -156,7 +158,15 @@
     const thread = document.querySelector("#thread");
     if (!thread) return;
     const wrap = node("div", "msg");
-    wrap.append(node("div", "msg-label", state.active.name));
+    const label = node("div", "msg-label");
+    if (state.active.icon) {
+      const logo = node("img", "msg-logo");
+      logo.src = state.active.icon;
+      logo.alt = "";
+      label.append(logo);
+    }
+    label.append(document.createTextNode(state.active.name));
+    wrap.append(label);
     const body = node("div", "msg-body", "");
     body.append(node("div", "acp-hello", `Session ready · ${state.models.length} models available`));
     if ((session.authMethods || []).length) {
@@ -216,6 +226,23 @@
       toast(`Model set to ${select.options[select.selectedIndex].textContent}`);
     });
     host.append(select);
+  }
+
+  function models() {
+    return state.models.map((option) => ({ id: option.value, name: option.name || option.value }));
+  }
+
+  async function setModel(id) {
+    const previous = state.model;
+    state.model = id;
+    const result = await post(API.model, { value: id });
+    if (result.error) {
+      state.model = previous;
+      toast(result.error, true);
+      return false;
+    }
+    paintModelPicker();
+    return true;
   }
 
   async function disconnect() {
@@ -347,6 +374,7 @@
         break;
       case "turn":
         if (event.state === "cancelled") ui.body.classList.remove("is-streaming");
+        ui.thoughtBox.hidden = true;
         break;
       default:
         break;
@@ -375,78 +403,89 @@
   }
 
   function paintTool(host, event) {
-    let card = host.querySelector(`[data-tool="${event.id}"]`);
-    if (!card) {
-      card = node("div", "acp-tool");
-      card.dataset.tool = event.id;
-      const head = node("div", "acp-tool-head");
-      head.append(node("span", "acp-tool-kind", event.kind || "tool"));
-      head.append(node("span", "acp-tool-title", event.title || ""));
-      card.append(head);
-      host.append(card);
+    let row = host.querySelector(`[data-tool="${event.id}"]`);
+    if (!row) {
+      row = node("div", "act");
+      row.dataset.tool = event.id;
+      row.append(node("span", "act-dot"));
+      row.append(node("span", "act-kind", event.kind || "tool"));
+      row.append(node("span", "act-title", event.title || ""));
+      host.append(row);
     }
-    if (event.title) card.querySelector(".acp-tool-title").textContent = event.title;
-    if (event.status) card.dataset.status = event.status;
+    if (event.title) row.querySelector(".act-title").textContent = event.title;
     const where = (event.locations || []).map((item) => shortPath(item.path)).join(" ");
-    if (where && !card.querySelector(".acp-tool-path")) {
-      card.append(node("div", "acp-tool-path", where));
+    let path = row.querySelector(".act-path");
+    if (where) {
+      if (!path) {
+        path = node("span", "act-path");
+        row.append(path);
+      }
+      path.textContent = where;
     }
+    if (event.status) row.dataset.status = event.status;
   }
 
   function paintDecision(host, event) {
     const data = event.decision || {};
-    const card = node("div", "acp-decision");
+    const card = node("div", "review");
     card.dataset.id = data.id;
-    const head = node("div", "acp-decision-head");
-    head.append(node("span", "acp-decision-title", data.title || "Approval needed"));
-    if (data.kind) head.append(node("span", "acp-decision-kind", data.kind));
-    card.append(head);
 
     const where = (data.locations || []).map((item) => shortPath(item.path)).join(" ");
-    if (where && where !== data.title) card.append(node("div", "acp-decision-path", where));
+    const rawTitle = String(data.title || "Approval needed");
+    const title = rawTitle.startsWith("/") && where ? where : rawTitle;
+
+    const head = node("div", "review-head");
+    head.append(node("span", "review-kind", String(data.kind || "edit").toUpperCase()));
+    head.append(node("span", "review-title", title));
+    card.append(head);
+
+    if (where && where !== title) card.append(node("div", "review-path", where));
     if (data.diff) {
-      const pre = node("pre", "acp-diff");
+      const pre = node("pre", "review-body");
       pre.textContent = data.diff.slice(0, 4000);
       card.append(pre);
     }
     if (data.rawInput && data.rawInput.command) {
-      card.append(node("pre", "acp-cmd", String(data.rawInput.command).slice(0, 600)));
+      const pre = node("pre", "review-body");
+      pre.textContent = "$ " + String(data.rawInput.command).slice(0, 600);
+      card.append(pre);
     }
 
-    const actions = node("div", "acp-decision-actions");
-    const decide = async (choice, optionId) => {
-      actions.replaceChildren(node("span", "acp-decision-done", choice === "accept" || choice === "select" ? "Approved" : "Rejected"));
+    const actions = node("div", "review-actions");
+    const decide = async (choice, optionId, label) => {
+      card.classList.add("is-settled");
+      actions.replaceChildren(node("span", "review-done", label));
       const result = await post(API.decision, { id: data.id, choice, optionId });
       if (result.error) toast(result.error, true);
     };
+    const button = (label, className, run) => {
+      const item = node("button", `review-btn ${className}`, label);
+      item.type = "button";
+      item.addEventListener("click", run);
+      return item;
+    };
 
     if (event.mode === "write") {
-      const reject = node("button", "acp-btn acp-btn-ghost", "Reject");
-      reject.type = "button";
-      reject.addEventListener("click", () => decide("reject"));
-      const accept = node("button", "acp-btn acp-btn-primary", "Accept");
-      accept.type = "button";
-      accept.addEventListener("click", () => decide("accept"));
-      actions.append(reject, accept);
+      actions.append(
+        button("Reject", "is-reject", () => decide("reject", null, "Rejected")),
+        button("Approve", "is-approve", () => decide("accept", null, "Approved")),
+      );
+      card.append(actions);
     } else {
-      (data.options || []).forEach((option) => {
-        const button = node("button", `acp-btn ${option.kind === "reject_once" ? "acp-btn-ghost" : "acp-btn-primary"}`, option.name);
-        button.type = "button";
-        button.addEventListener("click", () => decide("select", option.optionId));
-        actions.append(button);
-      });
-      if (!(data.options || []).length) {
-        const reject = node("button", "acp-btn acp-btn-ghost", "Reject");
-        reject.type = "button";
-        reject.addEventListener("click", () => decide("reject"));
-        actions.append(reject);
+      const options = data.options || [];
+      const once = options.find((item) => item.kind === "allow_once");
+      const always = options.find((item) => item.kind === "allow_always");
+      const never = options.find((item) => item.kind === "reject_once");
+      if (never) actions.append(button("Reject", "is-reject", () => decide("select", never.optionId, "Rejected")));
+      if (once) actions.append(button("Approve", "is-approve", () => decide("select", once.optionId, "Approved")));
+      if (!once && !never) actions.append(button("Reject", "is-reject", () => decide("reject", null, "Rejected")));
+      card.append(actions);
+      if (always) {
+        card.append(button("Always allow this session", "review-always", () => decide("select", always.optionId, "Always allowed")));
       }
     }
-    card.append(actions);
     host.append(card);
   }
-
-  /* ── boot ──────────────────────────────────────────────────────────────── */
 
   function wireTabs() {
     const tabs = document.querySelector("#agent-tabs");
@@ -493,6 +532,10 @@
     boot,
     send,
     disconnect,
+    models,
+    icon: () => (state.active && state.active.icon) || "",
+    model: () => state.model,
+    setModel,
     cancel,
     busy: () => state.busy,
     isActive: () => !!state.active,

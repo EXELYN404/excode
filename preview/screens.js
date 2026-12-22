@@ -4,7 +4,6 @@
 
 const appEl = $("#app");
 const STORE_KEY = "excode-onboarding";
-const PROVIDER_CDN = "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/";
 
 const LANG = (new URLSearchParams(location.search).get("lang") || navigator.language || "en")
   .toLowerCase()
@@ -57,14 +56,46 @@ function t(key) {
 
 const LOCAL_BRANDS = { exelyn: "assets/exelyn/exelyn-agent-mark.png" };
 
+// Official marks, bundled so the picker works offline. Single-colour files are
+// painted through a mask in the brand's own colour.
 const BRAND_ICONS = {
+  openai: { file: "openai.svg", mono: true, color: "#ffffff" },
+  openrouter: { file: "openrouter.svg", mono: true, color: "#6467F2" },
+  groq: { file: "groq.svg", mono: true, color: "#F55036" },
+  xai: { file: "xai.svg", mono: true, color: "#ffffff" },
+  ollama: { file: "ollama.svg", mono: true, color: "#ffffff" },
+  opencode: { file: "opencode.svg", mono: true, color: "#ffffff" },
+  nvidia: { file: "nvidia-color.svg" },
+  mistral: { file: "mistral-color.svg" },
+  deepseek: { file: "deepseek-color.svg" },
   claude: { file: "claude-color.svg" },
   gemini: { file: "gemini-color.svg" },
-  opencode: { file: "opencode.svg", light: true },
 };
+
+const BRAND_DIR = "assets/brands/";
 
 function brandLogo(id, size) {
   const spec = BRAND_ICONS[id];
+  if (spec && spec.mono) {
+    const url = BRAND_DIR + spec.file;
+    const mask = el("span");
+    Object.assign(mask.style, {
+      display: "block",
+      width: size + "px",
+      height: size + "px",
+      flex: "none",
+      background: spec.color,
+      WebkitMaskImage: `url(${url})`,
+      maskImage: `url(${url})`,
+      WebkitMaskRepeat: "no-repeat",
+      maskRepeat: "no-repeat",
+      WebkitMaskPosition: "center",
+      maskPosition: "center",
+      WebkitMaskSize: "contain",
+      maskSize: "contain",
+    });
+    return mask;
+  }
   if (!spec) {
     const img = el("img");
     img.src = LOCAL_BRANDS[id] || "assets/excode/app-icon.png";
@@ -79,7 +110,7 @@ function brandLogo(id, size) {
     return img;
   }
   const img = el("img");
-  img.src = PROVIDER_CDN + spec.file;
+  img.src = BRAND_DIR + spec.file;
   img.alt = id;
   img.draggable = false;
   img.style.width = (spec.light ? size - 6 : size) + "px";
@@ -101,12 +132,6 @@ function brandLogo(id, size) {
   return plate;
 }
 
-const QUICK_CLI = [
-  { id: "exelyn", name: "Exelyn Agent", cmd: "exelyn", meta: "built-in" },
-  { id: "opencode", name: "OpenCode", cmd: "opencode", meta: "open source" },
-  { id: "claude", name: "Claude Code", cmd: "claude", meta: "anthropic" },
-  { id: "gemini", name: "Gemini CLI", cmd: "gemini", meta: "google" },
-];
 
 
 const TEMPLATES = [
@@ -315,7 +340,7 @@ function providerCard(provider) {
 
   if (provider.icon) {
     const img = el("img");
-    img.src = PROVIDER_CDN + provider.icon;
+    img.src = BRAND_DIR + provider.icon;
     img.alt = provider.label;
     Object.assign(img.style, {
       width: provider.light ? "21px" : "25px",
@@ -577,46 +602,22 @@ function providerInlineConfig(provider) {
   return wrap;
 }
 
-function quickTile(agent, selected, onSelect) {
-  const tile = el("button", `quick-tile${selected ? " is-selected" : ""}`);
-  tile.type = "button";
-  tile.setAttribute("aria-pressed", String(selected));
-
-  const logo = el("span", "quick-tile-logo");
-  logo.append(brandLogo(agent.id, 22));
-  tile.append(logo);
-  tile.append(el("span", "quick-tile-name", agent.name));
-  tile.append(el("span", "quick-tile-state", selected ? "ready" : "1-click"));
-
-  tile.addEventListener("click", onSelect);
-  return tile;
-}
-
-/* ── Agent-first home ──────────────────────────────────────────────────────── */
-
 const AGENTS = [
   { id: "exelyn", name: "Exelyn Agent", meta: "built-in · zero setup", icon: "i-terminal", brand: "exelyn", type: "engine", binary: "exelyn", transport: "acp", sub: "Exelyn engine · ACP over stdio, NDJSON headless, remote server" },
-  { id: "nvidia", name: "NVIDIA NIM", meta: "REST / SSE · integrate.api.nvidia.com", icon: "i-sparkle", type: "api", endpoint: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.3-70b-instruct", key: "", sub: "OpenAI-compatible chat completions hosted by NVIDIA NIM" },
-  { id: "openrouter", name: "OpenRouter", meta: "REST / SSE · any routed model", icon: "i-globe", type: "api", endpoint: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4.6", key: "", sub: "OpenAI-compatible gateway · one key for many models" },
-  { id: "groq", name: "Groq", meta: "REST / SSE · low latency", icon: "i-globe", type: "api", endpoint: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", key: "", sub: "OpenAI-compatible endpoint served by Groq" },
-  { id: "openai", name: "OpenAI", meta: "REST / SSE · api.openai.com", icon: "i-globe", type: "api", endpoint: "https://api.openai.com/v1", model: "gpt-4o-mini", key: "", sub: "OpenAI-compatible chat completions" },
-  { id: "deepseek", name: "DeepSeek", meta: "REST / SSE · chat and reasoner", icon: "i-globe", type: "api", endpoint: "https://api.deepseek.com/v1", model: "deepseek-chat", key: "", sub: "OpenAI-compatible endpoint served by DeepSeek" },
-  { id: "mistral", name: "Mistral", meta: "REST / SSE · large and small", icon: "i-globe", type: "api", endpoint: "https://api.mistral.ai/v1", model: "mistral-large-latest", key: "", sub: "OpenAI-compatible endpoint served by Mistral" },
-  { id: "xai", name: "xAI", meta: "REST / SSE · grok", icon: "i-globe", type: "api", endpoint: "https://api.x.ai/v1", model: "grok-3-mini", key: "", sub: "OpenAI-compatible endpoint served by xAI" },
-  { id: "ollama", name: "Ollama (local)", meta: "REST / SSE · 127.0.0.1:11434", icon: "i-cpu", type: "api", endpoint: "http://127.0.0.1:11434/v1", model: "llama3.2", key: "", keyless: true, sub: "Local OpenAI-compatible server, no key required" },
+  { id: "nvidia", brand: "nvidia", name: "NVIDIA NIM", meta: "REST / SSE · integrate.api.nvidia.com", icon: "i-sparkle", type: "api", endpoint: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.3-70b-instruct", key: "", sub: "OpenAI-compatible chat completions hosted by NVIDIA NIM" },
+  { id: "openrouter", brand: "openrouter", name: "OpenRouter", meta: "REST / SSE · any routed model", icon: "i-globe", type: "api", endpoint: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4.6", key: "", sub: "OpenAI-compatible gateway · one key for many models" },
+  { id: "groq", brand: "groq", name: "Groq", meta: "REST / SSE · low latency", icon: "i-globe", type: "api", endpoint: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", key: "", sub: "OpenAI-compatible endpoint served by Groq" },
+  { id: "openai", brand: "openai", name: "OpenAI", meta: "REST / SSE · api.openai.com", icon: "i-globe", type: "api", endpoint: "https://api.openai.com/v1", model: "gpt-4o-mini", key: "", sub: "OpenAI-compatible chat completions" },
+  { id: "deepseek", brand: "deepseek", name: "DeepSeek", meta: "REST / SSE · chat and reasoner", icon: "i-globe", type: "api", endpoint: "https://api.deepseek.com/v1", model: "deepseek-chat", key: "", sub: "OpenAI-compatible endpoint served by DeepSeek" },
+  { id: "mistral", brand: "mistral", name: "Mistral", meta: "REST / SSE · large and small", icon: "i-globe", type: "api", endpoint: "https://api.mistral.ai/v1", model: "mistral-large-latest", key: "", sub: "OpenAI-compatible endpoint served by Mistral" },
+  { id: "xai", brand: "xai", name: "xAI", meta: "REST / SSE · grok", icon: "i-globe", type: "api", endpoint: "https://api.x.ai/v1", model: "grok-3-mini", key: "", sub: "OpenAI-compatible endpoint served by xAI" },
+  { id: "ollama", brand: "ollama", name: "Ollama (local)", meta: "REST / SSE · 127.0.0.1:11434", icon: "i-cpu", type: "api", endpoint: "http://127.0.0.1:11434/v1", model: "llama3.2", key: "", keyless: true, sub: "Local OpenAI-compatible server, no key required" },
   { id: "custom-api", name: "Custom endpoint", meta: "any OpenAI-compatible URL", icon: "i-globe", type: "api", endpoint: "", model: "", key: "", sub: "Point Excode at any OpenAI-compatible base URL" },
   { id: "opencode", name: "OpenCode", meta: "local CLI · exelyn shell", icon: "i-terminal", brand: "opencode", type: "cli", binary: "opencode", sub: "Open source CLI agent · runs inside Exelyn Shell" },
   { id: "claude", name: "Claude Code", meta: "local CLI · exelyn shell", icon: "i-terminal", brand: "claude", type: "cli", binary: "claude", sub: "Anthropic CLI agent · runs inside Exelyn Shell" },
   { id: "gemini", name: "Gemini CLI", meta: "local CLI · exelyn shell", icon: "i-terminal", brand: "gemini", type: "cli", binary: "gemini", sub: "Google CLI agent · runs inside Exelyn Shell" },
   { id: "socket", name: "Local socket agent", meta: "HTTP / Unix socket · 127.0.0.1", icon: "i-cpu", type: "socket", socket: "/run/excode/agent.sock", sub: "Local socket · HTTP over a Unix domain socket" },
   { id: "custom", name: "Custom CLI binary", meta: "any binary on PATH", icon: "i-terminal", type: "cli", binary: "my-agent", sub: "Custom CLI · any binary resolvable on PATH" },
-];
-
-
-const FOLDERS = [
-  { id: "excode", name: "~/excode", meta: "core · android · preview" },
-  { id: "lyn-http", name: "~/projects/lyn-http", meta: "42 files · Lyn 0.1.0" },
-  { id: "agent-tools", name: "~/projects/agent-tools", meta: "18 files · shell scripts" },
 ];
 
 function pickRow(item, selected, onSelect) {
@@ -651,12 +652,22 @@ function savedAgent() {
   }
 }
 
+function acpLogo(size) {
+  const src = window.ExcodeAcp && window.ExcodeAcp.icon && window.ExcodeAcp.icon();
+  if (!src) return null;
+  const img = el("img", "acp-mark");
+  img.src = src;
+  img.alt = "";
+  img.style.cssText = `width:${size}px;height:${size}px`;
+  return img;
+}
+
 function paintAgentRow() {
   if (agentKind() === "acp" && window.ExcodeAcp && window.ExcodeAcp.isActive()) {
     const holderAcp = $("#agent-picker .home-row-icon");
     $("#agent-name").textContent = window.ExcodeAcp.name();
     $("#agent-meta").textContent = "ACP · connected";
-    if (holderAcp) holderAcp.replaceChildren(icon("i-cpu", 15));
+    if (holderAcp) holderAcp.replaceChildren(acpLogo(17) || icon("i-cpu", 15));
     state.agentConfigured = true;
     state.agentLabel = window.ExcodeAcp.name();
     return;
@@ -684,33 +695,12 @@ function paintAgentRow() {
 window.Excode = window.Excode || {};
 window.Excode.paintAgentRow = paintAgentRow;
 
-function selectAgentById(id) {
-  const index = AGENTS.findIndex((agent) => agent.id === id);
-  if (index < 0) return;
-  onb.agent = index;
-  paintAgentRow();
-  renderAgents();
-  renderQuickSheets();
-  $("#sheet-agent").hidden = true;
-  renderAgentConfig();
-  $("#sheet-agent-config").hidden = false;
-}
-
-function renderQuickSheets() {
-  const current = AGENTS[onb.agent].id;
-  ["#quick-agents-sheet", "#quick-agents-config"].forEach((selector) => {
-    const host = $(selector);
-    host.replaceChildren();
-    QUICK_CLI.forEach((agent) => {
-      host.append(quickTile(agent, current === agent.id, () => selectAgentById(agent.id)));
-    });
-  });
-}
-
 function renderAgents() {
   const host = $("#agent-list");
   host.replaceChildren();
+  const query = ($("#agent-search")?.value || "").trim().toLowerCase();
   AGENTS.forEach((agent, index) => {
+    if (query && !`${agent.name} ${agent.meta}`.toLowerCase().includes(query)) return;
     host.append(
       pickRow(agent, onb.agent === index, () => {
         onb.agent = index;
@@ -866,6 +856,8 @@ function secretInput(agent) {
 function renderAgentConfig() {
   const agent = AGENTS[onb.agent];
   $("#config-agent-name").textContent = agent.name;
+  const configIcon = $("#config-agent-row .home-row-icon");
+  if (configIcon) configIcon.replaceChildren(agent.brand ? brandLogo(agent.brand, 15) : icon(agent.icon || "i-terminal", 15));
   $("#config-agent-meta").textContent = agent.meta;
   $("#config-agent-sub").textContent = agent.sub;
 
@@ -1020,6 +1012,7 @@ function wireOnboarding() {
   $("#connect-next").addEventListener("click", finishOnboarding);
   $("#connect-skip").addEventListener("click", finishOnboarding);
 
+  $("#agent-search")?.addEventListener("input", () => renderAgents());
   $("#agent-picker").addEventListener("click", () => {
     renderAgents();
     $("#sheet-agent").hidden = false;
@@ -1142,7 +1135,6 @@ renderProviders();
 setSetupStep(1);
 renderAgents();
 paintAgentRow();
-renderQuickSheets();
 renderFolders();
 renderAgentConfig();
 paintAgentRow();

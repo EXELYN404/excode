@@ -918,7 +918,16 @@ const thread = $("#thread");
 const composer = $("#composer");
 
 function msgLabel(text) {
-  return el("div", "msg-label", text);
+  const label = el("div", "msg-label");
+  const acp = window.ExcodeAcp;
+  if (acp && acp.isActive() && text === acp.name() && acp.icon()) {
+    const img = el("img", "msg-logo");
+    img.src = acp.icon();
+    img.alt = "";
+    label.append(img);
+  }
+  label.append(document.createTextNode(text));
+  return label;
 }
 
 function addMessage(role, content) {
@@ -1277,7 +1286,62 @@ composer.addEventListener("input", () => {
   composer.style.height = `${Math.min(composer.scrollHeight, 96)}px`;
 });
 
-$("#new-chat").addEventListener("click", resetThread);
+$("#new-chat").addEventListener("click", () => {
+  resetThread();
+  $("#sheet-run").hidden = true;
+});
+
+function paintRunSheet() {
+  const acp = window.ExcodeAcp;
+  const acpOn = agentKind() === "acp" && acp && acp.isActive();
+  const cfg = agentConfig();
+  const name = $("#run-agent-name");
+  const iconHost = $("#run-agent-icon");
+  const select = $("#run-model");
+  const hint = $("#run-model-hint");
+
+  name.textContent = acpOn ? acp.name() : cfg ? cfg.name : "No agent connected";
+  const logo = acpOn ? acpLogo(17) : null;
+  iconHost.replaceChildren(logo || icon(acpOn ? "i-cpu" : "i-terminal", 15));
+
+  select.replaceChildren();
+  const list = acpOn ? acp.models() : [];
+  if (list.length) {
+    list.forEach((item) => {
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = item.name;
+      if (item.id === acp.model()) option.selected = true;
+      select.append(option);
+    });
+    select.disabled = false;
+    hint.textContent = "Models reported by the running agent.";
+    return;
+  }
+  const option = document.createElement("option");
+  option.textContent = cfg ? cfg.model || "agent default" : "no model yet";
+  select.append(option);
+  select.disabled = true;
+  hint.textContent = acpOn
+    ? "This agent manages its own model."
+    : "Custom transports set the model in agent settings.";
+}
+
+$("#run-menu").addEventListener("click", () => {
+  paintRunSheet();
+  $("#sheet-run").hidden = false;
+});
+
+$("#run-agent").addEventListener("click", () => {
+  $("#sheet-run").hidden = true;
+  $("#sheet-agent").hidden = false;
+});
+
+$("#run-model").addEventListener("change", async (event) => {
+  const acp = window.ExcodeAcp;
+  if (!acp || agentKind() !== "acp" || !acp.isActive()) return;
+  if (await acp.setModel(event.target.value)) toast("Model switched");
+});
 $("#mode").addEventListener("click", () => {
   const pill = $("#mode");
   const next = pill.textContent.trim().startsWith("Agent") ? "Ask" : "Agent";

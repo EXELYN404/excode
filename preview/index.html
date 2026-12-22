@@ -37,6 +37,7 @@
     <g id="i-arrow-left"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></g>
     <g id="i-arrow-down"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></g>
     <g id="i-sliders"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></g>
+    <g id="i-home"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/></g>
     <g id="i-history"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></g>
     <g id="i-pin"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></g>
     <g id="i-folder"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></g>
@@ -226,6 +227,10 @@
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-heart"/></svg>
           <span>Support</span>
         </button>
+        <button class="tabbtn homebtn" type="button" data-pane="home" id="home-back" aria-label="Back to home">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-home"/></svg>
+        </button>
+        <span class="titlebar-sep"></span>
         <button class="tabbtn is-active" type="button" data-pane="home" aria-label="Agent home">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-message"/></svg>
         </button>
@@ -310,8 +315,7 @@
               <button class="cbtn" type="button" aria-label="Attach files"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-plus"/></svg></button>
               <button class="modepill" type="button" id="mode">Agent <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-chevron-down"/></svg></button>
               <span class="composer-spacer"></span>
-              <button class="cbtn" type="button" id="new-chat" aria-label="New chat"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-history"/></svg></button>
-              <button class="cbtn" type="button" aria-label="Model preferences"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-sliders"/></svg></button>
+              <button class="cbtn" type="button" id="run-menu" aria-label="Model and agent"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-sliders"/></svg></button>
               <button class="send" type="button" id="send" aria-label="Send"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-arrow-up"/></svg></button>
             </div>
           </div>
@@ -400,9 +404,45 @@
           <div class="picklist" id="acp-list"></div>
         </div>
         <div id="pane-custom" role="tabpanel" hidden>
-          <div class="quick-grid quick-grid-sheet" id="quick-agents-sheet"></div>
+          <input class="sheetsearch" id="agent-search" type="search" placeholder="Search providers" autocomplete="off">
           <div class="picklist" id="agent-list"></div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sheet" id="sheet-run" hidden>
+    <div class="sheet-scrim" data-close></div>
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-dot"></span>RUN SETTINGS</div>
+          <h2 class="sheet-title">Model &amp; agent</h2>
+          <p class="sheet-sub">Everything this chat runs on, in one place.</p>
+        </div>
+        <button class="headbtn" type="button" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="sheet-body">
+        <button class="runrow" type="button" id="run-agent">
+          <span class="runrow-icon" id="run-agent-icon"></span>
+          <span class="runrow-text">
+            <small>Agent</small>
+            <b id="run-agent-name">No agent connected</b>
+          </span>
+          <span class="runrow-action">Change</span>
+        </button>
+        <div class="runfield">
+          <label for="run-model">Model</label>
+          <select id="run-model"></select>
+          <p class="runhint" id="run-model-hint">Pick the model this agent should use.</p>
+        </div>
+        <button class="runrow" type="button" id="new-chat">
+          <span class="runrow-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-plus"/></svg></span>
+          <span class="runrow-text">
+            <small>Conversation</small>
+            <b>Start a new chat</b>
+          </span>
+        </button>
       </div>
     </div>
   </div>
@@ -440,8 +480,6 @@
         <button class="headbtn" type="button" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-x"/></svg></button>
       </div>
       <div class="sheet-body">
-        <div class="quick-grid quick-grid-sheet" id="quick-agents-config"></div>
-        <div class="quick-divider">AGENT DETAILS</div>
         <button class="home-row" type="button" id="config-agent-row">
           <span class="home-row-icon">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-terminal"/></svg>
