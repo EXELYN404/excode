@@ -58,46 +58,30 @@
     const snapshot = git.state();
     const project = snapshot.describe;
 
-    const pill = $("project-pill");
-    const label = $("ctx-label");
-    const branch = $("ctx-branch");
-    if (pill && label && branch) {
-      if (project && project.kind === "github") {
-        label.textContent = project.label;
-        branch.textContent = project.branch;
-        branch.hidden = false;
-        pill.classList.add("is-linked");
-        pill.title = `${project.label} · ${project.branch}`;
-      } else if (project && project.kind === "local") {
-        label.textContent = `Local · ${project.label}`;
-        branch.hidden = true;
-        pill.classList.remove("is-linked");
-        pill.title = project.path || "Local workspace";
-      } else {
-        label.textContent = "Local workspace";
-        branch.hidden = true;
-        pill.classList.remove("is-linked");
-        pill.title = "Connect GitHub to work on a repository";
-      }
-    }
-
+    /* The composer carries no chip. Context lives on the home line and in the
+     * thread header, and disappears entirely once a turn is running. */
+    const repoLine = $("repo-picker");
     const repoName = $("repo-name");
     const repoMeta = $("repo-meta");
-    if (repoName && repoMeta) {
+    if (repoLine && repoName && repoMeta) {
       if (project && project.kind === "github") {
+        repoLine.hidden = false;
         repoName.textContent = project.label;
-        repoMeta.textContent = project.private ? `${project.branch} · private` : project.branch;
+        repoMeta.textContent = project.branch;
+        repoLine.title = `${project.label} · ${project.branch}`;
       } else if (snapshot.connected) {
+        repoLine.hidden = false;
         repoName.textContent = "Choose a repository";
-        repoMeta.textContent = "Signed in as " + (snapshot.account.login || "GitHub");
+        repoMeta.textContent = snapshot.account.login || "";
       } else {
+        repoLine.hidden = false;
         repoName.textContent = "Connect GitHub";
-        repoMeta.textContent = "Choose a repo so the agent knows the project";
+        repoMeta.textContent = "";
       }
     }
 
-    const folderBlock = $("folder-block");
-    if (folderBlock) folderBlock.hidden = Boolean(project && project.kind === "github");
+    const folderLine = $("folder-picker");
+    if (folderLine) folderLine.hidden = Boolean(project && project.kind === "github");
 
     const chip = $("thread-ctx");
     const chipLabel = $("thread-ctx-label");
@@ -113,6 +97,7 @@
       }
     }
 
+    window.Excode?.paintGreeting?.();
     if (sheetGithub && !sheetGithub.hidden) paintGithub();
     if (sheetRepo && !sheetRepo.hidden) paintRepo();
   }
@@ -568,7 +553,6 @@
 
   $("welcome-github")?.addEventListener("click", openAny);
   $("repo-picker")?.addEventListener("click", openAny);
-  $("project-pill")?.addEventListener("click", openAny);
   $("thread-ctx-change")?.addEventListener("click", openAny);
 
   $("repo-back")?.addEventListener("click", () => {

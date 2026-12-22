@@ -267,48 +267,20 @@
           <div class="home-scroll" id="home-scroll">
             <div class="home-hero">
               <img class="home-wordmark" src="assets/excode/wordmark-dark.png" alt="Excode">
-              <p class="home-sub">Start a task with your agent, or open a local project.</p>
+              <h1 class="home-greet" id="greet-title">Good evening</h1>
+              <p class="home-sub" id="greet-sub">Workspace, Exelyn Shell and your agent run on this device.</p>
             </div>
 
-            <div class="home-block">
-              <div class="home-block-label">AGENT</div>
-              <button class="home-row" type="button" id="agent-picker">
-                <span class="home-row-icon">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-terminal"/></svg>
-                </span>
-                <span class="home-row-text">
-                  <b id="agent-name">Exelyn Agent</b>
-                  <small id="agent-meta">local CLI · exelyn shell</small>
-                </span>
-                <svg class="home-row-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-chevron-down"/></svg>
+            <div class="home-context">
+              <button class="home-line" type="button" id="folder-picker">
+                <svg class="home-line-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-folder"/></svg>
+                <span class="home-line-main" id="folder-name">~/excode</span>
+                <span class="home-line-meta" id="folder-meta"></span>
               </button>
-            </div>
-
-            <div class="home-block">
-              <div class="home-block-label">REPOSITORY</div>
-              <button class="home-row" type="button" id="repo-picker">
-                <span class="home-row-icon">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-branch"/></svg>
-                </span>
-                <span class="home-row-text">
-                  <b id="repo-name">Connect GitHub</b>
-                  <small id="repo-meta">Choose a repo so the agent knows the project</small>
-                </span>
-                <svg class="home-row-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-chevron-down"/></svg>
-              </button>
-            </div>
-
-            <div class="home-block" id="folder-block">
-              <div class="home-block-label">PROJECT</div>
-              <button class="home-row" type="button" id="folder-picker">
-                <span class="home-row-icon">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-folder"/></svg>
-                </span>
-                <span class="home-row-text">
-                  <b id="folder-name">~/excode</b>
-                  <small id="folder-meta">core · android · preview</small>
-                </span>
-                <svg class="home-row-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-chevron-down"/></svg>
+              <button class="home-line" type="button" id="repo-picker" hidden>
+                <svg class="home-line-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-branch"/></svg>
+                <span class="home-line-main" id="repo-name">Connect GitHub</span>
+                <span class="home-line-meta" id="repo-meta"></span>
               </button>
             </div>
 
@@ -321,16 +293,7 @@
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-folder-open"/></svg>
                 Open Folder
               </button>
-              <button class="home-action is-secondary" type="button" id="configure-agent">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-sliders"/></svg>
-                Configure Agent
-              </button>
-              <button class="home-action is-secondary" type="button" id="open-shell">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-terminal"/></svg>
-                Open Shell
-              </button>
             </div>
-
           </div>
 
           <div class="home-thread">
@@ -343,12 +306,6 @@
           </div>
 
           <div class="composer">
-            <button class="ctxpill" type="button" id="project-pill" aria-label="Project context">
-              <svg class="ctxpill-icon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-branch"/></svg>
-              <span class="ctxpill-label" id="ctx-label">Local workspace</span>
-              <span class="ctxpill-branch" id="ctx-branch" hidden></span>
-              <svg class="ctxpill-chevron" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><use href="#i-chevron-down"/></svg>
-            </button>
             <div class="attach-strip" id="attachments" hidden></div>
             <textarea class="composer-input" id="composer" rows="1" placeholder="Ask about this workspace"></textarea>
             <div class="composer-bar">
@@ -510,8 +467,15 @@
           <span class="runrow-action">Change</span>
         </button>
         <div class="runfield">
-          <label for="run-model">Model</label>
-          <select id="run-model"></select>
+          <span class="runlabel">Model</span>
+          <button class="modelbtn" type="button" id="run-model-btn">
+            <span class="modelbtn-mark" id="run-model-mark"></span>
+            <span class="modelbtn-text">
+              <b id="run-model-name">No model yet</b>
+              <small id="run-model-id"></small>
+            </span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-chevron-down"/></svg>
+          </button>
           <p class="runhint" id="run-model-hint">Pick the model this agent should use.</p>
         </div>
         <button class="runrow" type="button" id="new-chat">
@@ -521,6 +485,24 @@
             <b>Start a new chat</b>
           </span>
         </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="sheet" id="sheet-model" hidden>
+    <div class="sheet-scrim" data-close></div>
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-dot"></span>MODEL</div>
+          <h2 class="sheet-title" id="model-title">Choose a model</h2>
+          <p class="sheet-sub" id="model-sub">Reported by the running agent.</p>
+        </div>
+        <button class="headbtn" type="button" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="sheet-body">
+        <input class="sheetsearch" id="model-search" type="search" placeholder="Search models" autocomplete="off">
+        <div class="modellist" id="model-list"></div>
       </div>
     </div>
   </div>

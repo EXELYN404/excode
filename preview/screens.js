@@ -664,34 +664,32 @@ function acpLogo(size) {
   return img;
 }
 
+/* Home no longer carries an agent card — the run sheet owns that. This keeps
+ * the shared state and the greeting in step with whichever agent is active. */
 function paintAgentRow() {
+  const meta = $("#agent-meta");
   if (agentKind() === "acp" && window.ExcodeAcp && window.ExcodeAcp.isActive()) {
-    const holderAcp = $("#agent-picker .home-row-icon");
-    $("#agent-name").textContent = window.ExcodeAcp.name();
-    $("#agent-meta").textContent = "ACP · connected";
-    if (holderAcp) holderAcp.replaceChildren(acpLogo(17) || icon("i-cpu", 15));
     state.agentConfigured = true;
     state.agentLabel = window.ExcodeAcp.name();
+    if (meta) meta.textContent = `${state.agentLabel} · ACP`;
+    window.Excode?.paintGreeting?.();
     return;
   }
+
   const saved = savedAgent();
-  const preset = saved ? AGENTS.find((agent) => agent.id === saved.id) : null;
-  const holder = $("#agent-picker .home-row-icon");
-
-  if (!saved) {
-    $("#agent-name").textContent = "No agent configured";
-    $("#agent-meta").textContent = "Tap to choose a preset";
-    holder.replaceChildren(icon("i-cpu", 15));
-    return;
+  state.agentConfigured = Boolean(saved);
+  state.agentLabel = saved ? saved.name : "no agent configured";
+  if (meta) {
+    const preset = saved ? AGENTS.find((agent) => agent.id === saved.id) : null;
+    meta.textContent = !saved
+      ? "no agent configured"
+      : preset
+        ? preset.meta
+        : saved.type === "api"
+          ? `${saved.model || "model"} · ${(saved.endpoint || "").replace(/^https?:\/\//, "")}`
+          : saved.binary || saved.type;
   }
-
-  $("#agent-name").textContent = saved.name;
-  $("#agent-meta").textContent = preset
-    ? preset.meta
-    : saved.type === "api"
-      ? `${saved.model || "model"} · ${(saved.endpoint || "").replace(/^https?:\/\//, "")}`
-      : saved.binary || saved.type;
-  holder.replaceChildren(preset && preset.brand ? brandLogo(preset.brand, 15) : icon("i-cpu", 15));
+  window.Excode?.paintGreeting?.();
 }
 
 window.Excode = window.Excode || {};
@@ -1030,10 +1028,6 @@ function wireOnboarding() {
   $("#connect-skip").addEventListener("click", finishOnboarding);
 
   $("#agent-search")?.addEventListener("input", () => renderAgents());
-  $("#agent-picker").addEventListener("click", () => {
-    renderAgents();
-    $("#sheet-agent").hidden = false;
-  });
   $("#folder-picker").addEventListener("click", async () => {
     $("#sheet-folder").hidden = false;
     const state = await fetch("/api/state").then((r) => r.json()).catch(() => ({}));
@@ -1049,14 +1043,6 @@ function wireOnboarding() {
     renderFolders(parent);
   });
   $("#folder-use").addEventListener("click", useFolder);
-  $("#open-shell").addEventListener("click", () => {
-    window.Excode.setPane("shell");
-  });
-  $("#configure-agent").addEventListener("click", () => {
-    onb.configReturn = false;
-    renderAgentConfig();
-    $("#sheet-agent-config").hidden = false;
-  });
   $("#config-agent-row").addEventListener("click", () => {
     onb.configReturn = true;
     $("#sheet-agent-config").hidden = true;
@@ -1090,8 +1076,6 @@ function wireOnboarding() {
     window.ExcodeAcp?.disconnect?.();
     localStorage.setItem("excode-agent-kind", "custom");
     window.Excode.setAgentConfig(config);
-    $("#agent-name").textContent = config.name;
-    $("#agent-meta").textContent = agent.meta || "";
     $("#sheet-agent-config").hidden = true;
     paintAgentRow();
     state.history = [];

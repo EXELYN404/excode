@@ -583,8 +583,15 @@ $$("#titlebar-actions .tabbtn").forEach((btn) => btn.addEventListener("click", (
 
 const treeEl = $("#tree");
 
+function paintFolderMeta() {
+  const meta = $("#folder-meta");
+  if (!meta) return;
+  meta.textContent = TREE.length ? `${TREE.length} items` : "";
+}
+
 function renderTree() {
   treeEl.replaceChildren();
+  paintFolderMeta();
   const walk = (nodes, depth) => {
     nodes.forEach((node) => {
       const row = el("button", "tree-row");
@@ -1463,7 +1470,7 @@ function msgLabel(text) {
 }
 
 function addMessage(role, content) {
-  const wrap = el("div", "msg");
+  const wrap = el("div", role === "You" ? "msg is-user" : "msg");
   wrap.append(msgLabel(role));
   const body = el("div", "msg-body");
   if (content && window.ExcodeThread && role !== "You") {
@@ -1540,6 +1547,49 @@ function resetThread() {
   $("#home").classList.remove("has-thread");
   composer.value = "";
   composer.style.height = "auto";
+}
+
+/* ── Greeting ──────────────────────────────────────────────────────────────── */
+
+/* Time says hello, state says what to do next. The pick is stable for the hour
+ * so the screen does not flicker on every repaint. */
+const GREET = {
+  morning: ["Good morning", "Morning", "Early start"],
+  afternoon: ["Good afternoon", "Afternoon", "Back at it"],
+  evening: ["Good evening", "Evening", "Ready when you are"],
+  night: ["Working late", "Still up", "Quiet hours"],
+};
+
+function greetBucket(hour) {
+  if (hour >= 5 && hour < 11) return "morning";
+  if (hour >= 11 && hour < 17) return "afternoon";
+  if (hour >= 17 && hour < 22) return "evening";
+  return "night";
+}
+
+function paintGreeting() {
+  const title = $("#greet-title");
+  const sub = $("#greet-sub");
+  if (!title || !sub) return;
+
+  const now = new Date();
+  const lines = GREET[greetBucket(now.getHours())];
+  const day = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
+  title.textContent = lines[(day + now.getHours()) % lines.length];
+
+  const project = window.ExcodeGit ? window.ExcodeGit.describe() : null;
+  const agentReady = Boolean(window.ExcodeAcp?.isActive?.() || agentConfig());
+  let text;
+  if (project && project.kind === "github") {
+    text = `The agent works on ${project.label} at ${project.branch}. Describe the change you want.`;
+  } else if (!agentReady) {
+    text = "Connect an agent once, then describe the change you want. Everything runs on this device.";
+  } else if (window.ExcodeThread && window.ExcodeThread.list().length) {
+    text = "Your last session is saved. Start a new turn, or reopen it from the chat tab.";
+  } else {
+    text = "Workspace, Exelyn Shell and your agent run on this device.";
+  }
+  sub.textContent = text;
 }
 
 const APPROVAL_KEY = "excode-approval";
@@ -1897,35 +1947,118 @@ function paintRunSheet() {
   const cfg = agentConfig();
   const name = $("#run-agent-name");
   const iconHost = $("#run-agent-icon");
-  const select = $("#run-model");
   const hint = $("#run-model-hint");
 
   name.textContent = acpOn ? acp.name() : cfg ? cfg.name : "No agent connected";
   const logo = acpOn ? acpLogo(17) : null;
   iconHost.replaceChildren(logo || icon(acpOn ? "i-cpu" : "i-terminal", 15));
 
-  select.replaceChildren();
   const list = acpOn ? acp.models() : [];
-  if (list.length) {
-    list.forEach((item) => {
-      const option = document.createElement("option");
-      option.value = item.id;
-      option.textContent = item.name;
-      if (item.id === acp.model()) option.selected = true;
-      select.append(option);
-    });
-    select.disabled = false;
-    hint.textContent = "Models reported by the running agent.";
+  const current = list.find((item) => item.id === acp?.model?.());
+  const managed = acpOn && !list.length;
+  paintModelTrigger({
+    name: current ? current.name : managed ? "Agent default" : cfg ? cfg.model || "Agent default" : "No model yet",
+    id: current ? current.id : managed ? "chosen by the agent" : "configure an agent first",
+    enabled: Boolean(list.length),
+  });
+  hint.textContent = list.length
+    ? `${list.length} models reported by the running agent.`
+    : acpOn
+      ? "This agent manages its own model."
+      : "Custom transports set the model in agent settings.";
+}
+
+/* ── Model picker ──────────────────────────────────────────────────────────── */
+
+const modelSheet = $("#sheet-model");
+const modelListEl = $("#model-list");
+const modelSearch = $("#model-search");
+let modelOptions = [];
+let modelPick = null;
+let modelQuery = "";
+
+function paintModelTrigger(state) {
+  const button = $("#run-model-btn");
+  const name = $("#run-model-name");
+  const id = $("#run-model-id");
+  const mark = $("#run-model-mark");
+  if (!button || !name || !id || !mark) return;
+  name.textContent = state.name;
+  id.textContent = state.id;
+  button.disabled = !state.enabled;
+  button.classList.toggle("is-muted", !state.enabled);
+  mark.replaceChildren(icon(state.enabled ? "i-cpu" : "i-sliders", 14));
+}
+
+function paintModelList() {
+  if (!modelListEl) return;
+  modelListEl.replaceChildren();
+  const needle = modelQuery.trim().toLowerCase();
+  const list = modelOptions.filter((item) => !needle
+    || `${item.name} ${item.id}`.toLowerCase().includes(needle));
+  if (!list.length) {
+    modelListEl.append(el("div", "repo-empty", modelOptions.length
+      ? "No model matches that search."
+      : "This agent reports no model list."));
     return;
   }
-  const option = document.createElement("option");
-  option.textContent = cfg ? cfg.model || "agent default" : "no model yet";
-  select.append(option);
-  select.disabled = true;
-  hint.textContent = acpOn
-    ? "This agent manages its own model."
-    : "Custom transports set the model in agent settings.";
+  const current = window.ExcodeAcp?.model?.() || "";
+  list.forEach((item) => {
+    const row = el("button", "modelrow");
+    row.type = "button";
+    row.dataset.model = item.id;
+    const text = el("span", "modelrow-text");
+    text.append(el("b", null, item.name));
+    text.append(el("small", null, item.id));
+    row.append(text);
+    if (item.id === current) {
+      row.classList.add("is-active");
+      row.append(icon("i-check", 12));
+    }
+    row.addEventListener("click", async () => {
+      if (modelPick) await modelPick(item.id);
+      modelSheet.hidden = true;
+      paintRunSheet();
+      if (window.Excode?.paintAcpModels) window.Excode.paintAcpModels();
+    });
+    modelListEl.append(row);
+  });
 }
+
+function openModelSheet(options, hint) {
+  modelOptions = options;
+  modelPick = window.ExcodeAcp && agentKind() === "acp" && window.ExcodeAcp.isActive()
+    ? (id) => window.ExcodeAcp.setModel(id).then((ok) => { if (ok) toast(`Model set to ${id}`); return ok; })
+    : null;
+  modelQuery = "";
+  if (modelSearch) modelSearch.value = "";
+  const sub = $("#model-sub");
+  if (sub) sub.textContent = hint || "Reported by the running agent.";
+  paintModelList();
+  modelSheet.hidden = false;
+  if (options.length > 8) requestAnimationFrame(() => modelSearch?.focus());
+}
+
+if (modelSearch) {
+  modelSearch.addEventListener("input", () => {
+    modelQuery = modelSearch.value;
+    paintModelList();
+  });
+}
+if (modelSheet) {
+  modelSheet.querySelectorAll("[data-close]").forEach((node) => node.addEventListener("click", () => {
+    modelSheet.hidden = true;
+  }));
+}
+
+$("#run-model-btn")?.addEventListener("click", () => {
+  const acp = window.ExcodeAcp;
+  if (!acp || agentKind() !== "acp" || !acp.isActive()) {
+    toast("Connect an agent first", true);
+    return;
+  }
+  openModelSheet(acp.models(), "Reported by the running agent.");
+});
 
 $("#run-menu").addEventListener("click", () => {
   paintRunSheet();
@@ -1937,11 +2070,6 @@ $("#run-agent").addEventListener("click", () => {
   $("#sheet-agent").hidden = false;
 });
 
-$("#run-model").addEventListener("change", async (event) => {
-  const acp = window.ExcodeAcp;
-  if (!acp || agentKind() !== "acp" || !acp.isActive()) return;
-  if (await acp.setModel(event.target.value)) toast("Model switched");
-});
 $("#approval")?.addEventListener("click", cycleApproval);
 $("#mode").addEventListener("click", () => {
   const pill = $("#mode");
@@ -1992,6 +2120,7 @@ $("#settings-scrim").addEventListener("click", () => {
 
 buildKeys();
 paintApproval();
+paintGreeting();
 setAgentConfig(agentConfig());
 startSession();
 paintAttachState();
@@ -2023,7 +2152,8 @@ window.Excode = {
   termSize: () => ({ cols: term.state.cols, rows: term.state.rows }),
   setPane, openFile, resetThread, renderIsland, saveActive, loadTree, setAgentConfig,
   addMessage, newSession, resumeSession, persistSession, recordEvent, paintHistory,
-  syncSessionControls, openDrawer, closeDrawer, paintAttachState,
+  syncSessionControls, openDrawer, closeDrawer, paintAttachState, paintGreeting,
+  openModelSheet, paintRunSheet,
 };
 
 $("#save-file").addEventListener("click", saveActive);

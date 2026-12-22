@@ -367,10 +367,54 @@
         : line.startsWith("+") ? "d-add"
         : line.startsWith("-") ? "d-del"
         : "d-ctx";
-      pre.append(el("span", `d-line ${cls}`, line || " "), document.createTextNode("\n"));
+      pre.append(el("span", `d-line ${cls}`, line || " "));
     });
     wrap.append(pre);
     return wrap;
+  }
+
+  /* ACP sends edits as before/after text, not as a patch. Diff the two sides
+   * on a line basis, capped so a large file cannot stall a frame. */
+  function linePatch(oldText, newText, path) {
+    const name = path || "file";
+    const head = [`--- a/${name}`, `+++ b/${name}`];
+    const a = String(oldText || "").split("\n");
+    const b = String(newText || "").split("\n");
+    if (a.length * b.length > 250000) {
+      return head.concat(["@@"], b.map((line) => `+${line}`)).join("\n");
+    }
+    const width = b.length + 1;
+    const dp = new Int32Array((a.length + 1) * width);
+    for (let i = a.length - 1; i >= 0; i -= 1) {
+      for (let j = b.length - 1; j >= 0; j -= 1) {
+        dp[i * width + j] = a[i] === b[j]
+          ? dp[(i + 1) * width + j + 1] + 1
+          : Math.max(dp[(i + 1) * width + j], dp[i * width + j + 1]);
+      }
+    }
+    const out = ["@@"];
+    let i = 0;
+    let j = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) {
+        out.push(` ${a[i]}`);
+        i += 1;
+        j += 1;
+      } else if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) {
+        out.push(`-${a[i]}`);
+        i += 1;
+      } else {
+        out.push(`+${b[j]}`);
+        j += 1;
+      }
+    }
+    while (i < a.length) { out.push(`-${a[i]}`); i += 1; }
+    while (j < b.length) { out.push(`+${b[j]}`); j += 1; }
+    return head.concat(out).join("\n");
+  }
+
+  function diffPair(oldText, newText, path) {
+    return diffView(linePatch(oldText, newText, path));
   }
 
   /* ── plan ──────────────────────────────────────────────────────────────── */
@@ -482,6 +526,7 @@
     highlight,
     codeBlock,
     diff: diffView,
+    diffPair,
     plan: planView,
     start,
     ensure,

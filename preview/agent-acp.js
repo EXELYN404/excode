@@ -424,6 +424,8 @@
     host.append(disconnect);
   }
 
+  /* The agent panel offers the same picker as the run sheet: one branded list,
+   * opened on demand, instead of a native dropdown per surface. */
   function paintModelPicker() {
     const host = document.querySelector("#acp-models");
     if (!host) return;
@@ -434,26 +436,22 @@
     }
     host.hidden = false;
     host.append(node("div", "acp-model-label", "Model"));
-    const select = node("select", "acp-select");
-    state.models.forEach((option) => {
-      const item = node("option", "", option.name || option.value);
-      item.value = option.value;
-      if (option.value === state.model) item.selected = true;
-      select.append(item);
+    const current = state.models.find((option) => option.value === state.model);
+    const button = node("button", "modelbtn");
+    button.type = "button";
+    const mark = node("span", "modelbtn-mark");
+    mark.append(node("span", "acp-svg"));
+    const text = node("span", "modelbtn-text");
+    text.append(node("b", "", current ? current.name : "Agent default"));
+    text.append(node("small", "", current ? current.value : "managed by the agent"));
+    button.append(mark, text);
+    button.addEventListener("click", () => {
+      window.Excode?.openModelSheet?.(models(), "Reported by the running agent.");
     });
-    select.addEventListener("change", async () => {
-      const previous = state.model;
-      state.model = select.value;
-      const result = await post(API.model, { value: select.value });
-      if (result.error) {
-        state.model = previous;
-        select.value = previous;
-        toast(result.error, true);
-        return;
-      }
-      toast(`Model set to ${select.options[select.selectedIndex].textContent}`);
-    });
-    host.append(select);
+    host.append(button);
+    if (window.Excode?.paintRunSheet && !document.querySelector("#sheet-run")?.hidden) {
+      window.Excode.paintRunSheet();
+    }
   }
 
   function models() {
@@ -515,21 +513,18 @@
     thoughtBox.append(thoughtText);
     body.append(thoughtBox);
 
-    const planHost = node("div", "acp-plan");
-    body.append(planHost);
-
-    const answer = node("div", "acp-answer");
-    body.append(answer);
-    const tools = node("div", "acp-tools");
-    body.append(tools);
-    const decisions = node("div", "acp-decisions");
-    body.append(decisions);
+    /* Everything the agent does lands here, in arrival order. */
+    const flow = node("div", "turn-flow");
+    body.append(flow);
 
     state.busy = true;
     paintSend();
     document.querySelector("#chat-tab")?.classList.add("is-running");
     document.querySelector("#chat-tab")?.classList.remove("has-unread");
-    stream(text, { body, answer, thoughtBox, thoughtLabel, thoughtText, tools, decisions, planHost, attachments })
+    stream(text, {
+      body, flow, thoughtBox, thoughtLabel, thoughtText, attachments,
+      text: "", seg: null, group: null, plan: null, queued: false,
+    })
       .catch((err) => {
         body.classList.add("is-notice");
         body.textContent = err.message;
@@ -576,24 +571,100 @@
     }
   }
 
-  function renderInto(host, text) {
-    host.replaceChildren();
-    if (window.ExcodeThread) host.append(window.ExcodeThread.render(text));
-    else host.textContent = text;
+  /* ── turn timeline ──────────────────────────────────────────────────────── */
+
+  /* Narration, tool calls and questions arrive in a specific order, and the
+   * reader must see that order: a closing summary belongs under the commands
+   * that produced it, not above them. Each burst of text is its own block; a
+   * run of tool calls shares one collapsible group. */
+  function openSegment(ui) {
+    const root = node("div", "turn-seg is-live");
+    const body = node("div", "turn-seg-body");
+    root.append(body);
+    ui.flow.append(root);
+    ui.seg = { root, body, text: "", dirty: false };
+    ui.segs = ui.segs || [];
+    ui.segs.push(ui.seg);
+    ui.group = null;
+    return ui.seg;
+  }
+
+  /* An event burst can open and close several segments before a frame runs, so
+   * the flush renders every dirty block instead of only the newest one. */
+  function flushSegments(ui) {
+    (ui.segs || []).forEach((seg) => {
+      if (!seg.dirty) return;
+      seg.dirty = false;
+      if (window.ExcodeThread) seg.body.replaceChildren(window.ExcodeThread.render(seg.text));
+      else seg.body.textContent = seg.text;
+    });
+  }
+
+  function queueSegment(ui) {
+    if (ui.seg) ui.seg.dirty = true;
+    if (ui.queued) return;
+    ui.queued = true;
+    requestAnimationFrame(() => {
+      ui.queued = false;
+      flushSegments(ui);
+      window.ExcodeScroll?.toBottom(false);
+    });
+  }
+
+  function closeSegment(ui) {
+    if (!ui.seg) return;
+    ui.seg.root.classList.remove("is-live");
+    ui.seg.dirty = true;
+    flushSegments(ui);
+    ui.seg = null;
+  }
+
+  function ensureGroup(ui) {
+    if (ui.group) return ui.group;
+    const root = node("div", "act-group is-open");
+    const head = node("button", "act-group-head");
+    head.type = "button";
+    const count = node("span", "act-group-count", "");
+    head.append(count, node("span", "act-group-chevron", ""));
+    const body = node("div", "act-group-body");
+    head.addEventListener("click", () => root.classList.toggle("is-open"));
+    root.append(head, body);
+    ui.flow.append(root);
+    ui.group = { root, head, count, body, rows: 0 };
+    return ui.group;
+  }
+
+  function paintGroup(group, running) {
+    const label = `${group.rows} ${group.rows === 1 ? "step" : "steps"}`;
+    group.count.textContent = running ? `${label} · running` : label;
+  }
+
+  function finishGroups(ui) {
+    ui.flow.querySelectorAll(".act-group").forEach((root) => {
+      const rows = root.querySelectorAll(".act").length;
+      const count = root.querySelector(".act-group-count");
+      if (count) count.textContent = `${rows} ${rows === 1 ? "step" : "steps"}`;
+      const detailed = Boolean(root.querySelector(".act-body"));
+      root.classList.toggle("is-open", detailed || rows <= 3);
+    });
+  }
+
+  function paintPlan(ui, event) {
+    if (!window.ExcodeThread || !(event.entries || []).length) return;
+    if (!ui.plan) {
+      ui.plan = node("div", "turn-plan");
+      ui.flow.append(ui.plan);
+    }
+    ui.plan.replaceChildren(window.ExcodeThread.plan(event.entries));
   }
 
   function apply(event, ui) {
     switch (event.type) {
       case "message":
-        ui.text = (ui.text || "") + event.text;
-        if (!ui.queued) {
-          ui.queued = true;
-          requestAnimationFrame(() => {
-            ui.queued = false;
-            renderInto(ui.answer, ui.text || "");
-            window.ExcodeScroll?.toBottom(false);
-          });
-        }
+        if (!ui.seg) openSegment(ui);
+        ui.seg.text += event.text;
+        ui.text += event.text;
+        queueSegment(ui);
         break;
       case "thought":
         if (!ui.thoughtAt) ui.thoughtAt = Date.now();
@@ -601,16 +672,16 @@
         ui.thoughtText.textContent += event.text;
         break;
       case "tool":
-        paintTool(ui.tools, event);
+        closeSegment(ui);
+        paintTool(ui, event);
         if (event.title) window.Excode?.recordEvent?.({ type: "tool", title: event.title, kind: event.kind });
         break;
       case "plan":
-        ui.planHost.replaceChildren();
-        if (window.ExcodeThread && (event.entries || []).length) {
-          ui.planHost.append(window.ExcodeThread.plan(event.entries));
-        }
+        closeSegment(ui);
+        paintPlan(ui, event);
         break;
       case "decision":
+        closeSegment(ui);
         paintDecision(ui, event);
         window.Excode?.recordEvent?.({
           type: "decision",
@@ -620,7 +691,8 @@
         window.Excode?.persistSession?.();
         break;
       case "applied":
-        ui.answer.insertAdjacentElement("afterend", node("div", "acp-applied", `Written · ${shortPath(event.path)}`));
+        closeSegment(ui);
+        ui.flow.append(node("div", "acp-applied", `Written · ${shortPath(event.path)}`));
         window.Excode?.refreshTree?.();
         break;
       case "rejected":
@@ -638,7 +710,9 @@
         ui.body.textContent = event.message;
         break;
       case "turn":
-        ui.decisions?.querySelectorAll(".review.is-settled").forEach((card) => card.remove());
+        closeSegment(ui);
+        finishGroups(ui);
+        ui.flow.querySelectorAll(".review.is-settled").forEach((card) => card.remove());
         if (ui.text) window.Excode?.recordEvent?.({ type: "assistant", text: ui.text });
         window.Excode?.persistSession?.();
         document.querySelector("#chat-tab")?.classList.remove("is-running");
@@ -676,24 +750,51 @@
   }
 
   function shortPath(path) {
-    const parts = String(path || "").split("/");
-    return parts.slice(-2).join("/");
+    const text = String(path || "");
+    const parts = text.split("/").filter(Boolean);
+    if (parts.length <= 2) return text;
+    return "…/" + parts.slice(-2).join("/");
   }
 
-  function paintTool(host, event) {
-    let row = host.querySelector(`[data-tool="${event.id}"]`);
+  /* Tool content is where agents put the interesting part: the diff they wrote
+   * or the output they got. Show it inside the row, expanded. */
+  function toolEntry(entry) {
+    if (!entry) return null;
+    if (entry.type === "diff" && window.ExcodeThread) {
+      return window.ExcodeThread.diffPair(entry.oldText, entry.newText, entry.path);
+    }
+    const inner = entry.content || entry;
+    if (inner && inner.type === "text" && inner.text) {
+      const pre = node("pre", "act-pre");
+      pre.textContent = String(inner.text).slice(0, 4000);
+      return pre;
+    }
+    return null;
+  }
+
+  function paintTool(ui, event) {
+    let row = null;
+    if (event.id) {
+      row = [...ui.flow.querySelectorAll(".act")].find((item) => item.dataset.tool === event.id) || null;
+    }
     if (!row) {
+      const group = ensureGroup(ui);
       row = node("div", "act");
-      row.dataset.tool = event.id;
+      row.dataset.tool = event.id || `t${Date.now().toString(36)}`;
       row.append(node("span", "act-dot"));
       row.append(node("span", "act-kind", event.kind || "tool"));
       row.append(node("span", "act-title", event.title || ""));
-      host.append(row);
+      group.body.append(row);
+      group.rows += 1;
+      paintGroup(group, true);
     }
-    if (event.title) row.querySelector(".act-title").textContent = event.title;
+    if (event.title) {
+      const title = row.querySelector(".act-title");
+      if (title) title.textContent = event.title;
+    }
     const where = (event.locations || []).map((item) => shortPath(item.path)).join(" ");
-    let path = row.querySelector(".act-path");
     if (where) {
+      let path = row.querySelector(".act-path");
       if (!path) {
         path = node("span", "act-path");
         row.append(path);
@@ -701,10 +802,22 @@
       path.textContent = where;
     }
     if (event.status) row.dataset.status = event.status;
+
+    if (Array.isArray(event.content) && event.content.length) {
+      const blocks = event.content.map(toolEntry).filter(Boolean);
+      row.querySelector(".act-body")?.remove();
+      if (blocks.length) {
+        const holder = node("div", "act-body");
+        blocks.forEach((block) => holder.append(block));
+        row.append(holder);
+        row.classList.add("has-body");
+        if (ui.group) ui.group.root.classList.add("is-open");
+      }
+    }
   }
 
   /* A decision is a question, not a document. It stays only while it is open,
-   * then leaves the thread; the tool row that follows is the durable record.
+   * then leaves the timeline; the tool row that follows is the record.
    * Approval mode decides which questions are asked at all. */
   const answered = new Set();
 
@@ -718,12 +831,10 @@
     return { choice: "select", optionId: allow.optionId };
   }
 
-  /* The tool event has usually drawn a row already. Mark that row instead of
-   * stacking a second one, so one action stays one line. */
   function logAuto(ui, data, note) {
-    if (!ui || !ui.tools) return;
+    if (!ui || !ui.flow) return;
     const title = data.title || "Action";
-    const existing = [...ui.tools.querySelectorAll(".act:not(.is-auto)")]
+    const existing = [...ui.flow.querySelectorAll(".act:not(.is-auto)")]
       .find((row) => row.querySelector(".act-title")?.textContent === title);
     const row = existing || node("div", "act");
     row.classList.add("is-auto");
@@ -731,7 +842,10 @@
       row.append(node("span", "act-dot"));
       row.append(node("span", "act-kind", String(data.kind || "tool").toLowerCase()));
       row.append(node("span", "act-title", title));
-      ui.tools.append(row);
+      const group = ensureGroup(ui);
+      group.body.append(row);
+      group.rows += 1;
+      paintGroup(group, true);
     }
     if (!row.querySelector(".act-auto-note")) {
       row.append(node("span", "act-auto-note", note));
@@ -739,7 +853,6 @@
   }
 
   function paintDecision(ui, event) {
-    const host = ui.decisions;
     const data = event.decision || {};
     const id = data.id;
     if (id && answered.has(id)) return;
@@ -829,9 +942,9 @@
 
     /* The agent can ask again while the first card is still open. Replacing by
      * id keeps one card per question instead of a stack of duplicates. */
-    const existing = id ? host.querySelector(`.review[data-id="${id}"]`) : null;
+    const existing = id ? ui.flow.querySelector(`.review[data-id="${id}"]`) : null;
     if (existing) existing.replaceWith(card);
-    else host.append(card);
+    else ui.flow.append(card);
     window.ExcodeScroll?.toBottom(true);
   }
 
