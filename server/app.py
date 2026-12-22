@@ -11,6 +11,8 @@ working directory pinned inside the workspace.
 
 from __future__ import annotations
 
+import argparse
+import base64
 import json
 import os
 import pty
@@ -25,6 +27,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -36,6 +39,7 @@ PREVIEW_DIR = Path(__file__).resolve().parent.parent / "preview"
 WORKSPACE = Path(os.environ.get("EXCODE_WORKSPACE", "/tmp/excode-workspace")).resolve()
 SEED_DIR = Path(__file__).resolve().parent.parent
 SHELL = os.environ.get("EXCODE_SHELL", "/bin/bash")
+LYN_COMPILER = os.environ.get("EXCODE_LYNC", "lync")
 SHELL_RC = Path("/tmp/excode-shell-rc")
 MAX_READ = 2 * 1024 * 1024
 
@@ -70,7 +74,71 @@ def safe_path(raw: str) -> Path:
     return target
 
 
-def build_tree(path: Path) -> list:
+TOOLCHAIN_PROBES = [
+    ("coreutils", "ls", ("--version",), "base"),
+    ("bash", "bash", ("--version",), "shell"),
+    ("ash", "ash", ("--help",), "shell"),
+    ("dash", "dash", ("-c", "echo dash"), "shell"),
+    ("mksh", "mksh", ("-c", "echo mksh",), "shell"),
+    ("busybox", "busybox", ("--help",), "base"),
+    ("git", "git", ("--version",), "tool"),
+    ("python3", "python3", ("--version",), "tool"),
+    ("node", "node", ("--version",), "tool"),
+    ("lync", "lync", ("--version",), "lyn"),
+]
+
+
+def probe_binary(path: str, args: tuple[str, ...]) -> str:
+    try:
+        proc = subprocess.run(
+            [path, *args],
+            capture_output=True,
+            text=True,
+            timeout=4,
+            env=scrub_env(),
+            cwd=str(WORKSPACE),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    text = (proc.stdout or proc.stderr or "").strip()
+    first = text.splitlines()[0].strip() if text else ""
+    return first[:72]
+
+
+def toolchain_report() -> dict:
+    packages = []
+    for name, binary, args, kind in TOOLCHAIN_PROBES:
+        found = shutil.which(binary)
+        entry = {"name": name, "kind": kind, "present": bool(found), "path": found or "", "version": "", "size": 0}
+        if found:
+            entry["version"] = probe_binary(found, args)
+            try:
+                entry["size"] = Path(found).stat().st_size
+            except OSError:
+                entry["size"] = 0
+        packages.append(entry)
+    shells = [{"name": p["name"], "path": p["path"]} for p in packages if p["kind"] == "shell" and p["present"]]
+    compiler = next(p for p in packages if p["name"] == "lync")
+    coreutils = next(p for p in packages if p["name"] == "coreutils")
+    return {
+        "userspace": {"shell": Path(SHELL).name, "shells": shells, "coreutils": coreutils, "root": "/"},
+        "compiler": {"declared": LYN_COMPILER, "present": compiler["present"], "path": compiler["path"], "version": compiler["version"]},
+        "packages": packages,
+    }
+
+
+def has_entries(path: Path) -> bool:
+    try:
+        for entry in os.scandir(path):
+            if not entry.name.startswith("."):
+                return True
+    except OSError:
+        return False
+    return False
+
+
+def build_tree(path: Path, depth: int = 0) -> list:
+    """List one directory. depth 0 walks the whole subtree, 1 stops at entries."""
     entries = []
     try:
         children = sorted(path.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
@@ -82,7 +150,10 @@ def build_tree(path: Path) -> list:
         node = {"name": child.name, "path": str(child.relative_to(WORKSPACE))}
         if child.is_dir():
             node["dir"] = True
-            node["children"] = build_tree(child)
+            if depth == 1:
+                node["hasChildren"] = has_entries(child)
+            elif depth != 1:
+                node["children"] = build_tree(child, max(depth - 1, 0))
         else:
             try:
                 node["size"] = child.stat().st_size
@@ -247,8 +318,24 @@ class Handler(BaseHTTPRequestHandler):
                     "sessions": len(SHELLS),
                 })
                 return
+            if route == "/api/toolchain":
+                self.send_json(toolchain_report())
+                return
             if route == "/api/tree":
-                self.send_json({"root": str(WORKSPACE), "tree": build_tree(WORKSPACE)})
+                raw = query.get("path", [""])[0]
+                try:
+                    depth = max(0, min(int(query.get("depth", ["0"])[0]), 16))
+                except ValueError:
+                    depth = 0
+                try:
+                    base = safe_path(raw)
+                except ValueError:
+                    self.send_json({"error": "outside workspace"}, 400)
+                    return
+                if base.is_file():
+                    self.send_json({"error": "not a directory"}, 400)
+                    return
+                self.send_json({"root": str(WORKSPACE), "path": raw, "tree": build_tree(base, depth)})
                 return
             if route == "/api/file":
                 raw = query.get("path", [""])[0]
@@ -288,11 +375,43 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/dirs":
                 self.list_dirs(query)
                 return
+            if route == "/api/acp/icon":
+                agent_id = (query.get("id", [""])[0] or "").strip()
+                svg = acp.icon_svg(agent_id) if agent_id else ""
+                if not svg:
+                    self.send_json({"error": "no mark for this agent"}, 404)
+                    return
+                raw = svg.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "image/svg+xml")
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
             if route == "/api/acp/registry":
                 refresh = (query.get("refresh", ["0"])[0] or "0") not in ("0", "", "false")
                 if refresh:
                     acp.load_registry(force=True)
                 self.send_json({"platform": acp.platform_tag(), "agents": acp.catalog()})
+                return
+            if route == "/api/acp/events":
+                session = acp.MANAGER.active()
+                since = int(query.get("since", ["0"])[0] or 0)
+                if not session:
+                    self.send_json({"events": [], "cursor": 0, "busy": False, "ready": False})
+                    return
+                with session.cond:
+                    events = session.events[since:]
+                self.send_json({
+                    "events": events,
+                    "cursor": len(session.events),
+                    "busy": session.busy,
+                    "ready": bool(session.session_id),
+                    "authMethods": session.auth_methods,
+                    "promptCapabilities": session.prompt_caps,
+                    "authenticated": session.authenticated,
+                })
                 return
             if route == "/api/acp/state":
                 session = acp.MANAGER.active()
@@ -304,6 +423,10 @@ class Handler(BaseHTTPRequestHandler):
                     "sessionId": session.session_id if session else None,
                     "configOptions": session.config_options if session else [],
                     "seq": len(session.events) if session else 0,
+                    "busy": bool(session and session.busy),
+                    "authMethods": session.auth_methods if session else [],
+                    "promptCapabilities": session.prompt_caps if session else {},
+                    "authenticated": bool(session and session.authenticated),
                 })
                 return
             if route == "/api/agent/models":
@@ -335,6 +458,33 @@ class Handler(BaseHTTPRequestHandler):
         route = parsed.path
         payload = self.read_json()
         try:
+            if route == "/api/upload":
+                name = os.path.basename(payload.get("name") or "file")
+                mime = payload.get("mime") or "application/octet-stream"
+                raw = payload.get("data") or ""
+                if "," in raw and raw.startswith("data:"):
+                    raw = raw.split(",", 1)[1]
+                try:
+                    blob = base64.b64decode(raw, validate=True)
+                except Exception:
+                    self.send_json({"error": "the file could not be read"}, 400)
+                    return
+                if len(blob) > 12 * 1024 * 1024:
+                    self.send_json({"error": "attachments are limited to 12 MB"}, 413)
+                    return
+                attach_id = f"{uuid.uuid4().hex}{Path(name).suffix[:16]}"
+                acp.ATTACH_DIR.mkdir(parents=True, exist_ok=True)
+                target = acp.ATTACH_DIR / attach_id
+                target.write_bytes(blob)
+                kind = "image" if mime.startswith("image/") else "text"
+                self.send_json({
+                    "id": attach_id,
+                    "name": name,
+                    "mime": mime,
+                    "kind": kind,
+                    "size": len(blob),
+                })
+                return
             if route == "/api/file":
                 target = safe_path(payload.get("path", ""))
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -412,9 +562,23 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/acp/install":
                 self.send_json({"ok": True, **acp.install(payload.get("id", ""))})
                 return
+            if route == "/api/acp/prepare":
+                self.send_json({"ok": True, **acp.MANAGER.prepare(payload.get("id", ""), WORKSPACE)})
+                return
             if route == "/api/acp/connect":
                 info = acp.MANAGER.connect(payload.get("id", ""), WORKSPACE)
                 self.send_json({"ok": True, **info})
+                return
+            if route == "/api/acp/auth":
+                session = acp.MANAGER.active()
+                if not session:
+                    self.send_json({"error": "no agent process"}, 400)
+                    return
+                session.authenticate(payload.get("methodId", ""))
+                self.send_json({"ok": True})
+                return
+            if route == "/api/acp/verify":
+                self.send_json(acp.MANAGER.verify(payload.get("id", ""), WORKSPACE))
                 return
             if route == "/api/acp/prompt":
                 session = acp.MANAGER.active()
@@ -422,7 +586,17 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_json({"error": "no agent session"}, 400)
                     return
                 since = int(payload.get("since") or 0)
-                session.prompt(payload.get("text", ""))
+                attachments = []
+                for item in payload.get("attachments") or []:
+                    path = acp.attachment_path(str(item.get("id") or ""))
+                    if path:
+                        attachments.append({
+                            "path": str(path),
+                            "kind": item.get("kind") or "text",
+                            "mime": item.get("mime") or "",
+                            "name": item.get("name") or path.name,
+                        })
+                session.prompt(payload.get("text", ""), attachments)
                 self.stream_acp(session, since)
                 return
             if route == "/api/acp/decision":
@@ -750,13 +924,26 @@ def write_shell_rc() -> None:
     )
 
 
-def main() -> None:
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Excode preview server")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "12001")))
+    parser.add_argument("--directory", default=str(PREVIEW_DIR), help="directory served as the UI root")
+    parser.add_argument("--workspace", default=str(WORKSPACE), help="directory exposed as the project workspace")
+    parser.add_argument("--shell", default=SHELL, help="login shell for the terminal pane")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    global PREVIEW_DIR, WORKSPACE, SHELL
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    PREVIEW_DIR = Path(args.directory).resolve()
+    WORKSPACE = Path(args.workspace).resolve()
+    SHELL = args.shell
     seed_workspace()
     write_shell_rc()
     threading.Thread(target=reap_shells, daemon=True).start()
-    port = int(os.environ.get("PORT", "12001"))
-    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
-    print(f"excode preview on :{port} · workspace {WORKSPACE} · shell {SHELL}", flush=True)
+    server = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)
+    print(f"excode preview on :{args.port} · workspace {WORKSPACE} · ui {PREVIEW_DIR} · shell {SHELL}", flush=True)
     server.serve_forever()
 
 
