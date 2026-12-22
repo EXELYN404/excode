@@ -1,0 +1,72 @@
+// Universal agent adapter. Three transports, one event shape:
+//   agent.delta { text }  agent.tool { name, args }  agent.diff { path, patch }
+//   agent.done  { usage }  agent.error { message }
+use core::json
+use core::net
+use core::process
+
+pub enum Transport {
+    Cli { binary: str, args: [str] },
+    Rest { base: str, model: str, key: str },
+    Socket { endpoint: str },
+}
+
+pub struct Agent {
+    pub id: str,
+    pub name: str,
+    pub transport: Transport,
+    pub system: str,
+}
+
+static mut REGISTRY: Vec<Agent> = Vec::new()
+
+pub fn list(params: ipc::Params) -> ipc::Reply {
+    return ipc::Reply::ok(Map { "agents": REGISTRY })
+}
+
+pub fn run(params: ipc::Params) -> ipc::Reply {
+    let agent = REGISTRY.get(params.str("id", "")) or
+        return ipc::Reply::error("no_agent")
+    let prompt = params.str("prompt", "")
+    let cwd = params.str("cwd", "/")
+
+    match agent.transport {
+        Transport::Cli { binary, args } => {
+            let child = process::spawn(binary, args, cwd)?
+            child.write_line(prompt)
+            for line in child.lines() {
+                ipc::emit("agent.delta", Map { "text": line })
+            }
+            ipc::emit("agent.done", Map { "exit": child.wait() })
+        }
+
+        Transport::Rest { base, model, key } => {
+            let req = net::post(base + "/chat/completions")
+                .header("authorization", "Bearer " + key)
+                .json(Map {
+                    "model": model,
+                    "stream": true,
+                    "messages": [
+                        Map { "role": "system", "content": agent.system },
+                        Map { "role": "user", "content": prompt },
+                    ],
+                })
+            let stream = req.send_stream()?
+            for frame in net::sse(stream) {
+                let delta = json::path(frame, "choices.0.delta.content") or continue
+                ipc::emit("agent.delta", Map { "text": delta })
+            }
+            ipc::emit("agent.done", Map { "usage": net::last_usage() })
+        }
+
+        Transport::Socket { endpoint } => {
+            let conn = net::unix_connect(endpoint)?
+            conn.write(json::encode(Map { "prompt": prompt, "cwd": cwd }))
+            for frame in conn.frames() {
+                ipc::emit(frame.event, frame.data)
+            }
+        }
+    }
+
+    return ipc::Reply::ok(Map { "started": agent.id })
+}

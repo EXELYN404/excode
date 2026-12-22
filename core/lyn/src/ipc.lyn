@@ -1,0 +1,62 @@
+// Local socket transport between the Kotlin UI and the Core Engine.
+// Framing: one JSON object per line, UTF-8, max 1 MiB per frame.
+use core::json
+use core::net
+
+pub const MAX_FRAME: usize = 1024 * 1024
+
+pub struct Frame {
+    pub id: u64,
+    pub method: str,
+    pub params: Map<str, json::Value>,
+}
+
+pub struct Reply {
+    id: u64,
+    ok: bool,
+    body: Map<str, json::Value>,
+}
+
+pub fn endpoint(relative: str) -> str {
+    return os::runtime_dir() + "/" + relative
+}
+
+pub fn listen(path: &str) -> Result<net::Listener, IpcError> {
+    let listener = net::unix_listen(path)?
+    os::chmod(path, 0o600)
+    return Ok(listener)
+}
+
+pub fn serve(conn: net::Conn) {
+    defer { conn.close() }
+
+    loop {
+        let line = conn.read_line(MAX_FRAME) or break
+        match parse(line) {
+            Some(frame) => {
+                let reply = main::dispatch(frame)
+                conn.write_line(reply.encode())
+            }
+            None => conn.write_line(Reply::error("bad_frame").encode()),
+        }
+    }
+}
+
+pub fn emit(event: str, data: Map<str, json::Value>) {
+    let frame = Map {
+        "type": "event",
+        "event": event,
+        "data": data,
+    }
+    conn_broadcast(json::encode(frame))
+}
+
+impl Reply {
+    pub fn ok(body: Map<str, json::Value>) -> Reply {
+        return Reply { id: 0, ok: true, body: body }
+    }
+
+    pub fn error(code: str) -> Reply {
+        return Reply { id: 0, ok: false, body: Map { "error": code } }
+    }
+}

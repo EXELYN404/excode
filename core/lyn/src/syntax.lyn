@@ -1,0 +1,90 @@
+// Language services: extension detection, token index, completion index.
+use core::text
+
+pub const KEYWORDS: [str] = [
+    "mod", "use", "pub", "fn", "let", "mut", "struct", "enum", "impl", "trait",
+    "match", "if", "else", "while", "for", "in", "return", "break", "continue",
+    "defer", "async", "await", "type", "const", "extern", "unsafe", "as", "self",
+]
+
+pub const TYPES: [str] = [
+    "i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize",
+    "f32", "f64", "bool", "str", "bytes", "void", "Result", "Option", "Vec",
+    "Map", "Slice", "Region", "Self",
+]
+
+pub fn detect(name: str) -> str {
+    let ext = text::extension(name)
+    return match ext {
+        "lyn" => "lyn",
+        "json" => "json",
+        "md" => "markdown",
+        "sh" | "ash" => "shell",
+        _ => "text",
+    }
+}
+
+// Token stream for the highlighter. Offsets are byte ranges into `source`;
+// the UI maps them to styled spans without copying the document.
+pub fn index(params: ipc::Params) -> ipc::Reply {
+    let source = params.str("text", "")
+    let lang = params.str("lang", "lyn")
+    let mut tokens = Vec::with_capacity(source.len() / 6)
+
+    let mut i = 0
+    while i < source.len() {
+        let c = source.byte(i)
+
+        if c == b'/' and source.byte(i + 1) == b'/' {
+            let end = source.find_byte(b'\n', i) or source.len()
+            tokens.push(Token { kind: "comment", start: i, len: end - i })
+            i = end
+            continue
+        }
+
+        if c == b'"' {
+            let end = text::scan_string(source, i)
+            tokens.push(Token { kind: "string", start: i, len: end - i })
+            i = end
+            continue
+        }
+
+        if text::is_ident_start(c) {
+            let end = text::scan_ident(source, i)
+            let word = source.slice(i, end)
+            let kind = if KEYWORDS.contains(word) { "keyword" }
+                else if TYPES.contains(word) { "type" }
+                else if source.after(end).trim_start().starts_with("(") { "function" }
+                else { "variable" }
+            tokens.push(Token { kind: kind, start: i, len: end - i })
+            i = end
+            continue
+        }
+
+        i += 1
+    }
+
+    return ipc::Reply::ok(Map { "lang": lang, "tokens": tokens })
+}
+
+// Completion candidates for the caret prefix. Snippets are expanded by the UI.
+pub fn complete(prefix: str) -> Vec<Item> {
+    let mut out = Vec::new()
+    for word in KEYWORDS { out.push(Item { label: word, kind: "keyword" }) }
+    for word in TYPES { out.push(Item { label: word, kind: "type" }) }
+    for item in SNIPPETS {
+        if item.label.starts_with(prefix) { out.push(item) }
+    }
+    return out.filter(|item| item.label.starts_with(prefix))
+}
+
+pub const SNIPPETS: [Item] = [
+    Item { label: "fn", kind: "snippet", body: "fn ${1:name}(${2:args}) -> ${3:void} {\n    $0\n}" },
+    Item { label: "pub fn", kind: "snippet", body: "pub fn ${1:name}(${2:args}) -> ${3:Result<(), Error>} {\n    $0\n}" },
+    Item { label: "struct", kind: "snippet", body: "pub struct ${1:Name} {\n    pub ${2:field}: ${3:i32},\n}" },
+    Item { label: "impl", kind: "snippet", body: "impl ${1:Type} {\n    $0\n}" },
+    Item { label: "match", kind: "snippet", body: "match ${1:value} {\n    ${2:Pattern} => $0,\n    _ => {},\n}" },
+    Item { label: "mod", kind: "snippet", body: "mod ${1:name}\n" },
+    Item { label: "use", kind: "snippet", body: "use ${1:core}::${2:mem}\n" },
+    Item { label: "for", kind: "snippet", body: "for ${1:item} in ${2:list} {\n    $0\n}" },
+]

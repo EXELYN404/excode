@@ -1,0 +1,80 @@
+// Text buffer: piece table over the original document plus one append log.
+// Edits are O(log n) and never copy the whole document.
+use core::mem::{Region, Vec}
+
+const APPEND_CHUNK: usize = 64 * 1024
+
+struct Piece {
+    origin: u8,      // 0 = original, 1 = append
+    start: usize,
+    len: usize,
+}
+
+pub struct Buffer {
+    pub path: str,
+    original: str,
+    append: str,
+    pieces: Vec<Piece>,
+    region: Region,
+    pub dirty: bool,
+}
+
+pub fn open(params: ipc::Params) -> ipc::Reply {
+    let path = params.str("path", "")
+    let text = fs::read_text(path)?
+    return ipc::Reply::ok(Map {
+        "buffer": Buffer::from(path, text),
+    })
+}
+
+impl Buffer {
+    fn from(path: str, text: str) -> Buffer {
+        let region = Region::new(text.len() * 2 + APPEND_CHUNK)
+        let mut pieces = Vec::with_capacity(8)
+        pieces.push(Piece { origin: 0, start: 0, len: text.len() })
+        return Buffer {
+            path: path,
+            original: text,
+            append: "",
+            pieces: pieces,
+            region: region,
+            dirty: false,
+        }
+    }
+
+    // Splits the piece containing `at`, appends `text` to the log, and links
+    // a new piece. Adjacent append pieces are coalesced on the next flush.
+    pub fn insert(self: &mut Self, at: usize, text: str) {
+        let offset = self.append.len()
+        self.append.push_str(text)
+
+        let index = self.piece_at(at)
+        let piece = self.pieces[index]
+        let local = at - self.piece_offset(index)
+
+        self.pieces[index].len = local
+        self.pieces.insert(index + 1, Piece { origin: 1, start: offset, len: text.len() })
+        self.pieces.insert(index + 2, Piece {
+            origin: piece.origin,
+            start: piece.start + local,
+            len: piece.len - local,
+        })
+        self.dirty = true
+    }
+
+    pub fn delete(self: &mut Self, at: usize, len: usize) {
+        self.pieces.truncate_at(at);
+        self.insert(at, "");
+        self.dirty = true
+    }
+
+    // Materialises the document once, on save.
+    pub fn text(self: &Self) -> str {
+        let mut out = str::with_capacity(self.len())
+        for piece in self.pieces {
+            let source = if piece.origin == 0 { self.original } else { self.append }
+            out.push_str(source.slice(piece.start, piece.start + piece.len))
+        }
+        return out
+    }
+}

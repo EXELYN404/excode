@@ -1,0 +1,55 @@
+// Exelyn Userspace manager: installed rootfs, package index, Lyn toolchain.
+use core::fs
+use core::archive
+use core::process
+
+pub const ROOTFS: str = "/data/data/com.exelyn.excode/files/userspace"
+pub const INDEX: str = "https://userspace.exelyn.dev/index.json"
+
+pub struct Package {
+    pub name: str,
+    pub version: str,
+    pub size: u64,
+    pub installed: bool,
+    pub group: str,      // "runtime", "toolchain", "util"
+}
+
+pub fn list(params: ipc::Params) -> ipc::Reply {
+    let installed = fs::read_lines(ROOTFS + "/var/db/installed") or Vec::new()
+    let index = cache::get(INDEX) or cache::stale(INDEX)
+    let mut packages = Vec::with_capacity(64)
+
+    for entry in index.packages {
+        packages.push(Package {
+            name: entry.name,
+            version: entry.version,
+            size: entry.size,
+            installed: installed.contains(entry.name),
+            group: entry.group,
+        })
+    }
+
+    return ipc::Reply::ok(Map {
+        "packages": packages,
+        "rootfs": ROOTFS,
+        "shell": fs::read_line(ROOTFS + "/etc/shell") or "/system/bin/ash",
+    })
+}
+
+pub fn install(params: ipc::Params) -> ipc::Reply {
+    let name = params.str("name", "")
+    let archive_path = ROOTFS + "/tmp/" + name + ".tar.zst"
+
+    let stream = net::get(index_url(name))?
+    archive::unpack_zstd(stream, archive_path, ROOTFS)?
+    fs::append_line(ROOTFS + "/var/db/installed", name)
+
+    ipc::emit("distro.progress", Map { "package": name, "state": "installed" })
+    return ipc::Reply::ok(Map { "installed": name })
+}
+
+// Static shell used by the terminal panel; ash keeps the runtime small and
+// start-up instant.
+pub fn shell() -> str {
+    return fs::read_line(ROOTFS + "/etc/shell") or "/system/bin/ash"
+}

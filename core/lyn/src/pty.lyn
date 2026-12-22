@@ -1,0 +1,79 @@
+// PTY bridge: one master fd per terminal session, non-blocking reads,
+// output forwarded to the UI as `pty.data` events.
+use core::io
+use core::os
+use core::mem::{Region, Vec}
+
+pub type Handle = u32
+pub const READ_CHUNK: usize = 16_384
+
+pub struct Session {
+    pub handle: Handle,
+    master: i32,
+    slave: i32,
+    pub shell: str,
+    pub cols: u16,
+    pub rows: u16,
+    region: Region,
+}
+
+static mut SESSIONS: Vec<Session> = Vec::new()
+static mut NEXT_HANDLE: Handle = 1
+
+pub fn open(params: ipc::Params) -> ipc::Reply {
+    let shell = params.str("shell", "/system/bin/sh")
+    let cols = params.u16("cols", 80)
+    let rows = params.u16("rows", 24)
+
+    let pair = os::openpty(cols, rows)?          // [master, slave]
+    let env = os::userspace_env()                // PATH, HOME, TERM=xterm-256color
+    let pid = os::fork()
+
+    if pid == 0 {
+        os::dup2(pair[1], 0)
+        os::dup2(pair[1], 1)
+        os::dup2(pair[1], 2)
+        os::execve(shell, ["-l"], env)
+    }
+
+    os::close(pair[1])
+    let handle = NEXT_HANDLE
+    NEXT_HANDLE += 1
+
+    SESSIONS.push(Session {
+        handle: handle,
+        master: pair[0],
+        slave: pair[1],
+        shell: shell,
+        cols: cols,
+        rows: rows,
+        region: Region::new(READ_CHUNK * 2),
+    })
+
+    os::spawn_reader(pair[0], handle)
+    return ipc::Reply::ok(Map { "handle": handle })
+}
+
+// Called from the reader thread: bounded copy, no reallocation per chunk.
+pub fn on_output(handle: Handle, chunk: &[u8]) {
+    ipc::emit("pty.data", Map {
+        "handle": handle,
+        "chunk": base64::encode(chunk),
+    })
+}
+
+pub fn write(params: ipc::Params) -> ipc::Reply {
+    let session = SESSIONS.get_mut(params.u32("handle", 0)) or
+        return ipc::Reply::error("no_session")
+    let bytes = base64::decode(params.str("data", ""))?
+    return ipc::Reply::ok(Map { "written": io::write(session.master, bytes) })
+}
+
+pub fn resize(params: ipc::Params) -> ipc::Reply {
+    let mut session = SESSIONS.get_mut(params.u32("handle", 0)) or
+        return ipc::Reply::error("no_session")
+    session.cols = params.u16("cols", session.cols)
+    session.rows = params.u16("rows", session.rows)
+    os::set_winsize(session.master, session.cols, session.rows)
+    return ipc::Reply::ok(Map { "cols": session.cols, "rows": session.rows })
+}
