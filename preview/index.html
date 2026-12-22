@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="settings.css">
 <link rel="stylesheet" href="screens.css">
+<link rel="stylesheet" href="connect.css">
 </head>
 <body>
 
@@ -30,6 +31,7 @@
     <g id="i-commit"><circle cx="12" cy="12" r="3"/><line x1="3" x2="9" y1="12" y2="12"/><line x1="15" x2="21" y1="12" y2="12"/></g>
     <g id="i-cpu"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></g>
     <g id="i-dollar"><line x1="12" x2="12" y1="2" y2="22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></g>
+    <g id="i-github"><path fill="currentColor" stroke="none" d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.55v-1.94c-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.12 3.05.74.81 1.18 1.84 1.18 3.1 0 4.43-2.69 5.4-5.25 5.69.41.36.78 1.06.78 2.14v3.17c0 .3.21.66.8.55A11.5 11.5 0 0 0 23.5 12A11.5 11.5 0 0 0 12 .5Z"/></g>
     <g id="i-clipboard"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></g>
     <g id="i-settings"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></g>
     <g id="i-arrow-up"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></g>
@@ -80,10 +82,18 @@
 
         <main class="excode-welcome-main">
           <div class="welcome-start">
-            <button type="button" class="welcome-action is-primary" id="welcome-open">
+            <button type="button" class="welcome-action is-primary is-github" id="welcome-github">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-github"/></svg>
+              <span>
+                <b>Sign in with GitHub</b>
+                <small>Pick a repository and branch — the agent opens your project</small>
+              </span>
+            </button>
+
+            <button type="button" class="welcome-action is-quiet" id="welcome-open">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-folder-open"/></svg>
               <span>
-                <b>Open workspace</b>
+                <b>Continue without login</b>
                 <small id="welcome-folder">~/excode</small>
               </span>
             </button>
@@ -275,6 +285,20 @@
             </div>
 
             <div class="home-block">
+              <div class="home-block-label">REPOSITORY</div>
+              <button class="home-row" type="button" id="repo-picker">
+                <span class="home-row-icon">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-branch"/></svg>
+                </span>
+                <span class="home-row-text">
+                  <b id="repo-name">Connect GitHub</b>
+                  <small id="repo-meta">Choose a repo so the agent knows the project</small>
+                </span>
+                <svg class="home-row-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-chevron-down"/></svg>
+              </button>
+            </div>
+
+            <div class="home-block" id="folder-block">
               <div class="home-block-label">PROJECT</div>
               <button class="home-row" type="button" id="folder-picker">
                 <span class="home-row-icon">
@@ -310,10 +334,21 @@
           </div>
 
           <div class="home-thread">
+            <div class="thread-ctx" id="thread-ctx" hidden>
+              <svg class="thread-ctx-icon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-branch"/></svg>
+              <span class="thread-ctx-label" id="thread-ctx-label"></span>
+              <button class="thread-ctx-change" type="button" id="thread-ctx-change">Change</button>
+            </div>
             <div class="thread" id="thread"></div>
           </div>
 
           <div class="composer">
+            <button class="ctxpill" type="button" id="project-pill" aria-label="Project context">
+              <svg class="ctxpill-icon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-branch"/></svg>
+              <span class="ctxpill-label" id="ctx-label">Local workspace</span>
+              <span class="ctxpill-branch" id="ctx-branch" hidden></span>
+              <svg class="ctxpill-chevron" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><use href="#i-chevron-down"/></svg>
+            </button>
             <div class="attach-strip" id="attachments" hidden></div>
             <textarea class="composer-input" id="composer" rows="1" placeholder="Ask about this workspace"></textarea>
             <div class="composer-bar">
@@ -386,6 +421,39 @@
   </div>
 
   <!-- ══ Sheets ══ -->
+  <div class="sheet" id="sheet-github" hidden>
+    <div class="sheet-scrim" data-close></div>
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-dot"></span>GITHUB / ACCOUNT</div>
+          <h2 class="sheet-title" id="gh-title">Connect GitHub</h2>
+          <p class="sheet-sub" id="gh-sub">Choose a repository, and the agent starts from your project.</p>
+        </div>
+        <button class="headbtn" type="button" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="sheet-body" id="gh-body"></div>
+    </div>
+  </div>
+
+  <div class="sheet" id="sheet-repo" hidden>
+    <div class="sheet-scrim" data-close></div>
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-dot"></span>PROJECT CONTEXT</div>
+          <h2 class="sheet-title" id="repo-title">Choose a repository</h2>
+          <p class="sheet-sub" id="repo-sub">The agent receives the repo, its branch and top-level structure.</p>
+        </div>
+        <div class="sheet-head-actions">
+          <button class="headbtn" type="button" id="repo-back" aria-label="Back" hidden><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-chevron-left"/></svg></button>
+          <button class="headbtn" type="button" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-x"/></svg></button>
+        </div>
+      </div>
+      <div class="sheet-body" id="repo-body"></div>
+    </div>
+  </div>
+
   <div class="sheet" id="sheet-agent" hidden>
     <div class="sheet-scrim" data-close></div>
     <div class="sheet-panel">
@@ -594,5 +662,7 @@
 <script src="settings.js"></script>
 <script src="screens.js"></script>
 <script src="agent-acp.js"></script>
+<script src="github.js"></script>
+<script src="connect.js"></script>
 </body>
 </html>

@@ -376,12 +376,15 @@
   let current = null;
 
   function start(agent) {
+    const project = window.ExcodeGit ? window.ExcodeGit.describe() : null;
     current = {
       id: `s${Date.now().toString(36)}`,
       agent: agent || "agent",
       title: "",
       at: Date.now(),
       events: [],
+      project: project || null,
+      brief: window.ExcodeGit ? window.ExcodeGit.brief() : "",
     };
     return current;
   }

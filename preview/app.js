@@ -1740,13 +1740,15 @@ async function sendMessage() {
   composer.value = "";
   composer.style.height = "auto";
   addMessage("You", text);
-  recordEvent({ type: "user", text });
+  recordEvent({ type: "user", text, context: window.ExcodeGit ? window.ExcodeGit.describe() : null });
 
   const files = takeAttachments();
   const support = attachSupport();
+  const brief = window.ExcodeGit ? window.ExcodeGit.brief() : "";
+  const turn = brief ? `${brief}\n\n---\n\n${text}` : text;
 
   if (agentKind() === "acp" && window.ExcodeAcp && window.ExcodeAcp.isActive()) {
-    window.ExcodeAcp.send(text, files);
+    window.ExcodeAcp.send(turn, files);
     return;
   }
 
@@ -1763,6 +1765,7 @@ async function sendMessage() {
     const named = files.map((item) => `${item.name} (${prettySize(item.size)})`).join(", ");
     prompt = `${text}\n\nAttached: ${named}`;
   }
+  if (brief) prompt = `${brief}\n\n---\n\n${prompt}`;
   try {
     if (cfg.type === "api") await streamApi(cfg, prompt, body);
     else if (cfg.type === "socket") await callSocketAgent(cfg, prompt, body);

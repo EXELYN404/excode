@@ -277,6 +277,8 @@ function finishOnboarding() {
   window.Excode.setPane("home");
 }
 
+window.ExcodeFlow = { finish: finishOnboarding, show: showScreen };
+
 /* ── Welcome ───────────────────────────────────────────────────────────────── */
 
 /* ── Connect AI ────────────────────────────────────────────────────────────── */
