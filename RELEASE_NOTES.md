@@ -1,3 +1,21 @@
+# EXCODE v1.1.1 — Android
+
+Launcher icon now uses the original Excode mark.
+
+## Package
+- `excode-1.1.1-arm64-v8a.apk`, signed with the Exelyn Research release key
+- versionCode 3
+
+## Fixes
+- The adaptive launcher icon, the round icon and every legacy mipmap now carry
+  the original mark — orange chevron, centre bar, teal chevron — on the same
+  `#0E1116` tile as the desktop icon. The placeholder hexagon is gone.
+- Mark palette unified across the launcher, the splash and the in-app mark:
+  `#FF9E21 → #FF6328`, `#FF7D25`, `#2DE0C9 → #11ABB7`.
+- Monochrome layer added for themed icons.
+
+---
+
 # EXCODE v1.1.0 — Android
 
 Settings surface, splash screen and release visuals.
