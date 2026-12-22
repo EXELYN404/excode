@@ -652,6 +652,15 @@ function savedAgent() {
 }
 
 function paintAgentRow() {
+  if (agentKind() === "acp" && window.ExcodeAcp && window.ExcodeAcp.isActive()) {
+    const holderAcp = $("#agent-picker .home-row-icon");
+    $("#agent-name").textContent = window.ExcodeAcp.name();
+    $("#agent-meta").textContent = "ACP · connected";
+    if (holderAcp) holderAcp.replaceChildren(icon("i-cpu", 15));
+    state.agentConfigured = true;
+    state.agentLabel = window.ExcodeAcp.name();
+    return;
+  }
   const saved = savedAgent();
   const preset = saved ? AGENTS.find((agent) => agent.id === saved.id) : null;
   const holder = $("#agent-picker .home-row-icon");
@@ -1067,6 +1076,8 @@ function wireOnboarding() {
       socket: agent.socket,
       transport: agent.transport,
     };
+    window.ExcodeAcp?.disconnect?.();
+    localStorage.setItem("excode-agent-kind", "custom");
     window.Excode.setAgentConfig(config);
     $("#agent-name").textContent = config.name;
     $("#agent-meta").textContent = agent.meta || "";

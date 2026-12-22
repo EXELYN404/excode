@@ -999,6 +999,10 @@ function resetThread() {
 
 const AGENT_KEY = "excode-agent";
 
+function agentKind() {
+  return localStorage.getItem("excode-agent-kind") || "custom";
+}
+
 function agentConfig() {
   try {
     return JSON.parse(localStorage.getItem(AGENT_KEY) || "null");
@@ -1230,6 +1234,11 @@ async function sendMessage() {
   composer.style.height = "auto";
   addMessage("You", text);
 
+  if (agentKind() === "acp" && window.ExcodeAcp && window.ExcodeAcp.isActive()) {
+    window.ExcodeAcp.send(text);
+    return;
+  }
+
   const cfg = agentConfig();
   if (!cfg) {
     noticeTurn("No agent configured. Add a provider or a CLI binary, then send the turn again.");
@@ -1250,7 +1259,13 @@ async function sendMessage() {
   body.classList.remove("is-streaming");
 }
 
-$("#send").addEventListener("click", sendMessage);
+$("#send").addEventListener("click", () => {
+  if (window.ExcodeAcp && window.ExcodeAcp.busy()) {
+    window.ExcodeAcp.cancel();
+    return;
+  }
+  sendMessage();
+});
 composer.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
@@ -1366,4 +1381,7 @@ window.addEventListener("resize", () => {
 });
 
 window.Excode = window.Excode || {};
+window.Excode.addMessage = addMessage;
+window.Excode.toast = toast;
+window.Excode.refreshTree = () => loadTree();
 window.Excode.ask = ask;

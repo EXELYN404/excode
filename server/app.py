@@ -18,6 +18,7 @@ import re
 import select
 import shutil
 import signal
+import sys
 import socket
 import subprocess
 import threading
@@ -27,6 +28,9 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import acp  # noqa: E402  (local module next to this file)
 
 PREVIEW_DIR = Path(__file__).resolve().parent.parent / "preview"
 WORKSPACE = Path(os.environ.get("EXCODE_WORKSPACE", "/tmp/excode-workspace")).resolve()
@@ -284,6 +288,24 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/dirs":
                 self.list_dirs(query)
                 return
+            if route == "/api/acp/registry":
+                refresh = (query.get("refresh", ["0"])[0] or "0") not in ("0", "", "false")
+                if refresh:
+                    acp.load_registry(force=True)
+                self.send_json({"platform": acp.platform_tag(), "agents": acp.catalog()})
+                return
+            if route == "/api/acp/state":
+                session = acp.MANAGER.active()
+                self.send_json({
+                    "platform": acp.platform_tag(),
+                    "installed": acp.installed(),
+                    "active": bool(session and session.session_id),
+                    "agent": session.agent.get("name") if session else None,
+                    "sessionId": session.session_id if session else None,
+                    "configOptions": session.config_options if session else [],
+                    "seq": len(session.events) if session else 0,
+                })
+                return
             if route == "/api/agent/models":
                 self.list_models(query)
                 return
@@ -387,6 +409,47 @@ class Handler(BaseHTTPRequestHandler):
                     shell.close()
                 self.send_json({"ok": True})
                 return
+            if route == "/api/acp/install":
+                self.send_json({"ok": True, **acp.install(payload.get("id", ""))})
+                return
+            if route == "/api/acp/connect":
+                info = acp.MANAGER.connect(payload.get("id", ""), WORKSPACE)
+                self.send_json({"ok": True, **info})
+                return
+            if route == "/api/acp/prompt":
+                session = acp.MANAGER.active()
+                if not session or not session.session_id:
+                    self.send_json({"error": "no agent session"}, 400)
+                    return
+                since = int(payload.get("since") or 0)
+                session.prompt(payload.get("text", ""))
+                self.stream_acp(session, since)
+                return
+            if route == "/api/acp/decision":
+                session = acp.MANAGER.active()
+                if not session:
+                    self.send_json({"error": "no agent session"}, 400)
+                    return
+                ok = session.resolve(payload.get("id", ""), payload.get("choice", ""), payload.get("optionId"))
+                self.send_json({"ok": ok})
+                return
+            if route == "/api/acp/model":
+                session = acp.MANAGER.active()
+                if not session:
+                    self.send_json({"error": "no agent session"}, 400)
+                    return
+                self.send_json({"ok": True, **session.set_model(payload.get("value", ""))})
+                return
+            if route == "/api/acp/cancel":
+                session = acp.MANAGER.active()
+                if session:
+                    session.cancel()
+                self.send_json({"ok": True})
+                return
+            if route == "/api/acp/disconnect":
+                acp.MANAGER.disconnect()
+                self.send_json({"ok": True})
+                return
             if route == "/api/agent/chat":
                 self.proxy_chat(payload)
                 return
@@ -409,6 +472,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.create_project(payload)
                 return
             if route == "/api/workspace/reset":
+                acp.MANAGER.disconnect()
                 if WORKSPACE.exists():
                     shutil.rmtree(WORKSPACE)
                 seed_workspace()
@@ -524,6 +588,42 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": f"HTTP {exc.code}: {detail}"}, 200)
         except Exception as exc:  # noqa: BLE001
             self.send_json({"error": f"{type(exc).__name__}: {exc}"}, 200)
+
+    def stream_acp(self, session, since: int) -> None:
+        """Relay one agent turn as SSE until it finishes, the client leaves, or it times out."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        cursor = since
+        deadline = time.time() + 1800
+        finished = False
+        try:
+            while not finished and time.time() < deadline:
+                with session.cond:
+                    if len(session.events) <= cursor:
+                        session.cond.wait(0.5)
+                    batch = session.events[cursor:]
+                for event in batch:
+                    cursor = event["seq"]
+                    self.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n")
+                    self.wfile.flush()
+                    if event.get("type") == "turn" and event.get("state") in ("done", "cancelled"):
+                        finished = True
+                    if event.get("type") == "error":
+                        finished = True
+                if not batch and session._closed and cursor >= len(session.events):
+                    break
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            try:
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+            except OSError:
+                pass
 
     def proxy_chat(self, payload: dict) -> None:
         endpoint = (payload.get("endpoint") or "").rstrip("/")

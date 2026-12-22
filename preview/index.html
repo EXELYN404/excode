@@ -383,14 +383,26 @@
         <div>
           <div class="eyebrow"><span class="eyebrow-dot"></span>UNIVERSAL AGENT</div>
           <h2 class="sheet-title">Choose an agent</h2>
-          <p class="sheet-sub">Any CLI binary, any OpenAI-compatible endpoint, or a local socket.</p>
+          <p class="sheet-sub">Connect an ACP agent in one tap, or wire a custom transport.</p>
         </div>
         <button class="headbtn" type="button" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-x"/></svg></button>
       </div>
       <div class="sheet-body">
-        <div class="quick-grid quick-grid-sheet" id="quick-agents-sheet"></div>
-        <div class="quick-divider">ALL AGENTS</div>
-        <div class="picklist" id="agent-list"></div>
+        <div class="acp-head">
+          <div class="acp-status" id="acp-status"></div>
+          <div class="acp-models" id="acp-models" hidden></div>
+        </div>
+        <div class="seg" id="agent-tabs" role="tablist">
+          <button type="button" class="seg-btn is-on" data-tab="acp" role="tab" aria-selected="true">Agents</button>
+          <button type="button" class="seg-btn" data-tab="custom" role="tab" aria-selected="false">Custom</button>
+        </div>
+        <div id="pane-acp" role="tabpanel">
+          <div class="picklist" id="acp-list"></div>
+        </div>
+        <div id="pane-custom" role="tabpanel" hidden>
+          <div class="quick-grid quick-grid-sheet" id="quick-agents-sheet"></div>
+          <div class="picklist" id="agent-list"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -498,5 +510,6 @@
 <script src="app.js"></script>
 <script src="settings.js"></script>
 <script src="screens.js"></script>
+<script src="agent-acp.js"></script>
 </body>
 </html>

@@ -2262,3 +2262,90 @@ button.statusitem:active { background: var(--bg-hover); }
 }
 #ask-input:focus { border-color: #3a3a3a; }
 #sheet-ask .excode-config-label-row label { font-size: 10px; color: #777; text-transform: uppercase; letter-spacing: 1px; font-weight: 700; }
+
+/* ── ACP agent panel ─────────────────────────────────────────────────────── */
+
+.acp-head { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+
+.acp-status { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-muted); }
+.acp-status-idle { color: var(--fg-subtle); }
+.acp-status-name { color: var(--fg-default); font-weight: 600; }
+.acp-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-green); box-shadow: 0 0 0 3px #58c76026; }
+.acp-link { margin-left: auto; border: 0; background: none; color: var(--accent-blue); font-size: 12px; padding: 4px 0; cursor: pointer; }
+
+.acp-models { display: flex; }
+.acp-select {
+  width: 100%; appearance: none; border: 1px solid var(--border-default); background: #0d0d0d;
+  color: var(--fg-default); font: inherit; font-size: 12.5px; padding: 9px 12px; border-radius: 10px;
+}
+
+.acp-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 12px;
+  border: 1px solid var(--border-default); border-radius: 12px; background: #080808;
+  color: inherit; text-align: left; cursor: pointer;
+}
+.acp-row + .acp-row { margin-top: 8px; }
+.acp-row:disabled { opacity: .55; cursor: progress; }
+.acp-row:active { background: var(--bg-selection); }
+.acp-icon { width: 26px; height: 26px; border-radius: 7px; flex: none; object-fit: contain; background: #111; }
+.acp-icon-fallback { display: grid; place-items: center; font-size: 13px; color: var(--fg-muted); }
+.acp-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.acp-name { font-size: 13px; font-weight: 600; color: var(--fg-default); }
+.acp-desc {
+  font-size: 11.5px; color: var(--fg-subtle); overflow: hidden; text-overflow: ellipsis;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.acp-action {
+  flex: none; font-size: 11.5px; font-weight: 600; color: var(--accent-blue);
+  border: 1px solid #62a6ff33; background: #62a6ff14; border-radius: 999px; padding: 5px 11px;
+}
+.acp-note { font-size: 11.5px; color: var(--fg-subtle); padding: 8px 2px; }
+
+.acp-hello { font-size: 12px; color: var(--fg-muted); }
+.acp-auth { margin-top: 6px; font-size: 11.5px; color: var(--fg-subtle); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.acp-auth-method { background: #ffffff10; border-radius: 6px; padding: 2px 6px; color: var(--fg-muted); }
+
+.acp-thought { margin: 2px 0 8px; border-left: 2px solid var(--border-subtle); padding-left: 10px; }
+.acp-thought summary { font-size: 11.5px; color: var(--fg-subtle); cursor: pointer; list-style: none; }
+.acp-thought summary::-webkit-details-marker { display: none; }
+.acp-thought-text { font-size: 12px; color: var(--fg-subtle); white-space: pre-wrap; margin-top: 4px; }
+
+.acp-answer { white-space: pre-wrap; }
+.acp-tools, .acp-decisions { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+
+.acp-tool { border: 1px solid var(--border-default); border-radius: 10px; padding: 8px 10px; background: #070707; }
+.acp-tool-head { display: flex; gap: 8px; align-items: baseline; }
+.acp-tool-kind { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-subtle); }
+.acp-tool-title { font-size: 12px; color: var(--fg-default); overflow-wrap: anywhere; }
+.acp-tool-path { font-size: 11px; color: var(--accent-blue); margin-top: 3px; overflow-wrap: anywhere; }
+.acp-tool[data-status="completed"] { border-color: #58c76033; }
+.acp-tool[data-status="failed"] { border-color: #f5646444; }
+
+.acp-decision { border: 1px solid #f9990233; border-radius: 12px; padding: 10px; background: #f9990208; }
+.acp-decision-head { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+.acp-decision-title { font-size: 12.5px; font-weight: 600; color: var(--fg-default); overflow-wrap: anywhere; }
+.acp-decision-kind { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent-yellow); }
+.acp-decision-path { font-size: 11px; color: var(--fg-subtle); margin-top: 3px; overflow-wrap: anywhere; }
+.acp-diff, .acp-cmd {
+  margin: 8px 0 0; padding: 8px; border-radius: 8px; background: #000; border: 1px solid var(--border-default);
+  font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; line-height: 1.5;
+  max-height: 190px; overflow: auto; white-space: pre; color: var(--fg-muted);
+}
+.acp-decision-actions { display: flex; gap: 8px; margin-top: 10px; justify-content: flex-end; }
+.acp-btn {
+  border-radius: 10px; padding: 9px 16px; font: inherit; font-size: 12.5px; font-weight: 600;
+  border: 1px solid var(--border-default); background: #0e0e0e; color: var(--fg-default); cursor: pointer;
+}
+.acp-btn-primary { background: #1f6f3f; border-color: #2c8a52; color: #eafff1; }
+.acp-btn-ghost { background: transparent; }
+.acp-decision-done { font-size: 11.5px; color: var(--fg-subtle); }
+.acp-applied { font-size: 11.5px; color: var(--accent-green); margin-top: 6px; }
+
+.seg { display: flex; gap: 4px; padding: 3px; border-radius: 11px; background: #0c0c0c; border: 1px solid var(--border-default); margin-bottom: 12px; }
+.seg-btn {
+  flex: 1; border: 0; border-radius: 8px; padding: 8px 0; background: transparent;
+  color: var(--fg-subtle); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.seg-btn.is-on { background: #1c1c1c; color: var(--fg-default); }
+
+.send.is-stop { background: var(--accent-red); color: #16060a; }
