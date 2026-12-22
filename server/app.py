@@ -44,12 +44,43 @@ SHELL_RC = Path("/tmp/excode-shell-rc")
 MAX_READ = 2 * 1024 * 1024
 
 
+def default_ls_colors() -> str:
+    dircolors = shutil.which("dircolors")
+    if dircolors:
+        try:
+            out = subprocess.run(
+                [dircolors, "-b", "sh"],
+                capture_output=True,
+                text=True,
+                timeout=4,
+            ).stdout
+            if "LS_COLORS" in out:
+                for line in out.splitlines():
+                    if line.startswith("LS_COLORS="):
+                        return line.split("=", 1)[1].strip().strip("'\"")
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return "di=01;34:ln=01;36:ex=01;32:*.tar=01;31:*.gz=01;31:*.zip=01;31"
+
+
+LS_COLORS_DEFAULT = default_ls_colors()
+
+
 def scrub_env() -> dict:
     keep = {"PATH", "LANG", "TERM"}
     env = {k: v for k, v in os.environ.items() if k in keep}
     env.setdefault("PATH", "/usr/local/bin:/usr/bin:/bin")
     env["HOME"] = str(WORKSPACE)
     env["TERM"] = "xterm-256color"
+    env["COLORTERM"] = "truecolor"
+    env["CLICOLOR"] = "1"
+    env["CLICOLOR_FORCE"] = "1"
+    env["LS_COLORS"] = LS_COLORS_DEFAULT
+    env["GREP_COLORS"] = "mt=01;32:fn=35:ln=32:se=36"
+    env["PAGER"] = "cat"
+    env["GIT_PAGER"] = "cat"
+    env["SYSTEMD_PAGER"] = "cat"
+    env["GIT_CONFIG_COUNT"] = "0"
     env.pop("LANG", None)
     return env
 
@@ -445,7 +476,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_json({"error": "no session", "alive": False, "chunk": "", "cursor": 0}, 404)
                     return
                 chunk, cursor = shell.read_since(since)
-                self.send_json({"chunk": clean(chunk), "cursor": cursor, "alive": shell.alive})
+                self.send_json({"chunk": chunk, "cursor": cursor, "alive": shell.alive})
                 return
             self.send_json({"error": "unknown route"}, 404)
         except ValueError as exc:
@@ -917,10 +948,14 @@ def reap_shells() -> None:
 
 def write_shell_rc() -> None:
     SHELL_RC.write_text(
-        "PS1='\\w $ '\n"
+        "PS1='\\[\\e[38;5;110m\\]\\w\\[\\e[0m\\] \\[\\e[38;5;108m\\]$\\[\\e[0m\\] '\n"
         "HISTFILE=/dev/null\n"
+        "HISTSIZE=500\n"
         "unset PROMPT_COMMAND\n"
-        "export PS1 HISTFILE\n"
+        "export PS1 HISTFILE HISTSIZE\n"
+        "alias ls='ls --color=auto'\n"
+        "alias grep='grep --color=auto'\n"
+        "export CLICOLOR=1\n"
     )
 
 

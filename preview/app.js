@@ -980,6 +980,15 @@ function insertText(text) {
 function press(key, symbol) {
   const node = target();
 
+  if (state.pane === "shell" && window.shellPress) {
+    if (key === "ctrl") {
+      state.ctrl = !state.ctrl;
+      $("#key-ctrl").classList.toggle("is-on", state.ctrl);
+      return;
+    }
+    if (window.shellPress(key, symbol)) return;
+  }
+
   if (key === "ctrl") {
     state.ctrl = !state.ctrl;
     $("#key-ctrl").classList.toggle("is-on", state.ctrl);
@@ -1045,11 +1054,7 @@ const extrakeys = $("#extrakeys");
 function submit() {
   const node = document.activeElement;
   if (node === composer) return sendMessage();
-  if (node === termInput) {
-    const value = termInput.value;
-    termInput.value = "";
-    return sendShell(value);
-  }
+  if (node === termInput) return shellRaw("\r");
   if (node === codeInput) return insertText("\n");
 }
 
@@ -1078,7 +1083,10 @@ document.addEventListener("focusout", () => {
 
 const termEl = $("#term");
 
-const termOut = el("pre", "term-out");
+const termOut = el("div", "term-out");
+termOut.id = "term-out";
+termOut.setAttribute("role", "log");
+termOut.setAttribute("aria-live", "polite");
 const termBar = el("form", "term-bar");
 const termPrompt = el("span", "term-prompt", "$");
 const termInput = el("input", "term-in");
@@ -1090,19 +1098,42 @@ termInput.placeholder = "Command";
 termBar.append(termPrompt, termInput);
 termEl.append(termOut, termBar);
 
+const term = window.ExcodeTerm.create(termOut, { cols: 100, rows: 30 });
+
 let shellId = null;
 let shellCursor = 0;
 let shellTimer = null;
 let shellPending = null;
+let shellFitFrame = 0;
+
+function shellGeometry() {
+  const style = getComputedStyle(termOut);
+  const font = `${style.fontSize} ${style.fontFamily}`;
+  const charWidth = window.ExcodeTerm.measureChar(font) || 7;
+  const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5 || 18;
+  const pad = 24;
+  const cols = Math.max(24, Math.floor((termOut.clientWidth - pad) / charWidth));
+  const rows = Math.max(6, Math.floor((termOut.clientHeight - pad * 0.6) / lineHeight));
+  return { cols, rows };
+}
+
+function fitShell(notify) {
+  if (termOut.clientWidth < 40 || termOut.clientHeight < 40) return;
+  const { cols, rows } = shellGeometry();
+  if (!term.resize(cols, rows)) return;
+  if (notify && shellId) apiPost("/api/shell/resize", { id: shellId, cols, rows }).catch(() => {});
+}
 
 async function startShell() {
   if (shellId) return shellId;
   if (shellPending) return shellPending;
   shellPending = (async () => {
-    const res = await apiPost("/api/shell/start", { cols: 100, rows: 30 });
+    fitShell(false);
+    const res = await apiPost("/api/shell/start", { cols: term.state.cols, rows: term.state.rows });
     if (!res.id) throw new Error(res.error || "could not start the shell");
     shellId = res.id;
     shellCursor = 0;
+    apiPost("/api/shell/resize", { id: shellId, cols: term.state.cols, rows: term.state.rows }).catch(() => {});
     pollShell();
     return shellId;
   })();
@@ -1134,31 +1165,156 @@ async function pollShell() {
 }
 
 function appendShell(text) {
-  const atBottom = termEl.scrollHeight - termEl.scrollTop - termEl.clientHeight < 48;
-  termOut.textContent += text;
-  if (termOut.textContent.length > 240_000) termOut.textContent = termOut.textContent.slice(-140_000);
-  if (atBottom) termEl.scrollTop = termEl.scrollHeight;
+  term.write(text);
 }
 
-async function sendShell(line) {
+/* Keystrokes are coalesced and sent in order: the PTY must see them exactly as
+   typed, or readline redraws land in the wrong place. */
+let inputBuffer = "";
+let inputTimer = 0;
+let inputChain = Promise.resolve();
+
+function shellRaw(data) {
+  inputBuffer += data;
+  if (inputTimer) return inputChain;
+  inputTimer = setTimeout(() => {
+    inputTimer = 0;
+    const payload = inputBuffer;
+    inputBuffer = "";
+    inputChain = inputChain.then(() => postInput(payload)).catch(() => {});
+  }, 12);
+  return inputChain;
+}
+
+async function postInput(data) {
   try {
     await startShell();
-    await apiPost("/api/shell/input", { id: shellId, data: `${line}\n` });
+    await apiPost("/api/shell/input", { id: shellId, data });
   } catch (err) {
-    appendShell(`\n[${err.message}]\n`);
+    term.write(`\r\n[${err.message}]\r\n`);
   }
+}
+
+/* The bar is a keyboard bridge, not an editor: every keystroke goes to the
+   PTY so completion, history and cursor keys behave like the real thing. */
+const SHELL_KEYSYM = {
+  Enter: "\r",
+  Backspace: "\x7f",
+  Tab: "\t",
+  Escape: "\x1b",
+  ArrowUp: "\x1b[A",
+  ArrowDown: "\x1b[B",
+  ArrowLeft: "\x1b[D",
+  ArrowRight: "\x1b[C",
+  Home: "\x1b[H",
+  End: "\x1b[F",
+  Delete: "\x1b[3~",
+  PageUp: "\x1b[5~",
+  PageDown: "\x1b[6~",
+};
+
+function controlOf(ch) {
+  const upper = ch.toUpperCase();
+  return String.fromCharCode(upper.charCodeAt(0) - 64);
+}
+
+function unlatchCtrl() {
+  state.ctrl = false;
+  $("#key-ctrl")?.classList.remove("is-on");
 }
 
 termBar.addEventListener("submit", (e) => {
   e.preventDefault();
-  const value = termInput.value;
   termInput.value = "";
-  sendShell(value);
+  shellRaw("\r");
 });
 
 termInput.addEventListener("keydown", (e) => {
-  if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();
+  if (e.isComposing) return;
+  if (e.ctrlKey && !e.metaKey && /^[a-zA-Z]$/.test(e.key)) {
+    e.preventDefault();
+    shellRaw(controlOf(e.key));
+    unlatchCtrl();
+    return;
+  }
+  if (state.ctrl) {
+    if (e.key.length === 1 && !e.metaKey) {
+      e.preventDefault();
+      shellRaw(controlOf(e.key));
+      unlatchCtrl();
+      return;
+    }
+    unlatchCtrl();
+  }
+  const seq = SHELL_KEYSYM[e.key];
+  if (seq) {
+    e.preventDefault();
+    shellRaw(seq);
+    return;
+  }
+  if (e.key.length === 1 && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    shellRaw(e.key);
+  }
 });
+
+/* Soft keyboards report Unidentified and only raise input events. */
+termInput.addEventListener("input", (e) => {
+  if (e.isComposing) return;
+  const text = termInput.value;
+  if (!text) return;
+  termInput.value = "";
+  shellRaw(text);
+});
+
+termInput.addEventListener("compositionend", () => {
+  const text = termInput.value;
+  termInput.value = "";
+  if (text) shellRaw(text);
+});
+
+if ("ResizeObserver" in window) {
+  const observer = new ResizeObserver(() => {
+    if (shellFitFrame) return;
+    shellFitFrame = requestAnimationFrame(() => {
+      shellFitFrame = 0;
+      fitShell(true);
+    });
+  });
+  observer.observe(termOut);
+}
+
+/* Keys the bar offers for the editor are control sequences in the shell. */
+const SHELL_KEYS = {
+  tab: "\t",
+  escape: "\x1b",
+  backspace: "\x7f",
+  left: "\x1b[D",
+  right: "\x1b[C",
+  up: "\x1b[A",
+  down: "\x1b[B",
+};
+
+function shellPress(key, symbol) {
+  if (key === "symbol") {
+    shellRaw(symbol);
+    return true;
+  }
+  const seq = SHELL_KEYS[key];
+  if (!seq) return false;
+  if (state.ctrl) {
+    state.ctrl = false;
+    $("#key-ctrl")?.classList.remove("is-on");
+    if (key === "up") return shellRaw("\x1b[1;5A"), true;
+    if (key === "down") return shellRaw("\x1b[1;5B"), true;
+    if (key === "left") return shellRaw("\x1b[1;5D"), true;
+    if (key === "right") return shellRaw("\x1b[1;5C"), true;
+  }
+  shellRaw(seq);
+  return true;
+}
+
+window.shellPress = shellPress;
 
 async function stopShell() {
   if (!shellId) return;
@@ -1205,9 +1361,9 @@ function buildTerminal() {
 
 $("#term-new").addEventListener("click", async () => {
   await stopShell();
-  termOut.textContent = "";
+  term.clear();
   termInput.value = "";
-  startShell().catch((err) => appendShell(`[${err.message}]\n`));
+  startShell().catch((err) => term.write(`[${err.message}]\r\n`));
 });
 
 $("#term-close").addEventListener("click", () => setPane("editor"));
@@ -1740,6 +1896,7 @@ window.addEventListener("hashchange", () => {
 });
 
 window.Excode = {
+  termSize: () => ({ cols: term.state.cols, rows: term.state.rows }),
   setPane, openFile, resetThread, renderIsland, saveActive, loadTree, setAgentConfig,
   addMessage, newSession, resumeSession, persistSession, recordEvent, paintHistory,
   syncSessionControls, openDrawer, closeDrawer, paintAttachState,
