@@ -1,0 +1,30 @@
+// Engine tests for language detection and the token index.
+mod syntax
+use core::test::{assert_eq, case}
+
+case "detects Lyn source files" {
+    assert_eq(syntax::detect("main.lyn"), "lyn")
+    assert_eq(syntax::detect("pty.lyn"), "lyn")
+}
+
+case "detects project manifests" {
+    assert_eq(syntax::detect("lyn.json"), "json")
+    assert_eq(syntax::detect("README.md"), "markdown")
+    assert_eq(syntax::detect("bootstrap.sh"), "shell")
+}
+
+case "unknown extensions fall back to plain text" {
+    assert_eq(syntax::detect("notes.txt"), "text")
+    assert_eq(syntax::detect("Makefile"), "text")
+}
+
+case "keyword table covers declarations and control flow" {
+    assert_eq(syntax::KEYWORDS.contains("fn"), true)
+    assert_eq(syntax::KEYWORDS.contains("match"), true)
+    assert_eq(syntax::KEYWORDS.contains("defer"), true)
+}
+
+case "type table covers the allocation primitives" {
+    assert_eq(syntax::TYPES.contains("Region"), true)
+    assert_eq(syntax::TYPES.contains("Result"), true)
+}

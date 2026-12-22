@@ -1,6 +1,6 @@
 // Text buffer: piece table over the original document plus one append log.
-// Edits are O(log n) and never copy the whole document.
-use core::mem::{Region, Vec}
+// Edits never copy the document; the text is materialised once, on save.
+use core::mem::Vec
 
 const APPEND_CHUNK: usize = 64 * 1024
 
@@ -15,60 +15,189 @@ pub struct Buffer {
     original: str,
     append: str,
     pieces: Vec<Piece>,
-    region: Region,
     pub dirty: bool,
 }
 
 pub fn open(params: ipc::Params) -> ipc::Reply {
     let path = params.str("path", "")
-    let text = fs::read_text(path)?
+    let text = fs::read_text(path) or return ipc::Reply::error("read_failed")
+
+    let buffer = Buffer::from(path, text)
     return ipc::Reply::ok(Map {
-        "buffer": Buffer::from(path, text),
+        "path": buffer.path,
+        "text": buffer.text(),
+        "dirty": buffer.dirty,
     })
+}
+
+pub fn edit(params: ipc::Params) -> ipc::Reply {
+    let mut buffer = params.buffer("buffer") or return ipc::Reply::error("no_buffer")
+    let at = params.usize("at", 0)
+    let text = params.str("text", "")
+    let remove = params.usize("remove", 0)
+
+    if remove > 0 {
+        buffer.delete(at, remove)
+    }
+    if text.len() > 0 {
+        buffer.insert(at, text)
+    }
+
+    return ipc::Reply::ok(Map {
+        "len": buffer.len(),
+        "dirty": buffer.dirty,
+    })
+}
+
+pub fn save(params: ipc::Params) -> ipc::Reply {
+    let mut buffer = params.buffer("buffer") or return ipc::Reply::error("no_buffer")
+    let bytes = buffer.flush() or return ipc::Reply::error("write_failed")
+    return ipc::Reply::ok(Map { "bytes": bytes, "path": buffer.path })
 }
 
 impl Buffer {
     fn from(path: str, text: str) -> Buffer {
-        let region = Region::new(text.len() * 2 + APPEND_CHUNK)
         let mut pieces = Vec::with_capacity(8)
-        pieces.push(Piece { origin: 0, start: 0, len: text.len() })
+        if text.len() > 0 {
+            pieces.push(Piece { origin: 0, start: 0, len: text.len() })
+        }
         return Buffer {
             path: path,
             original: text,
-            append: "",
+            append: str::with_capacity(APPEND_CHUNK),
             pieces: pieces,
-            region: region,
             dirty: false,
         }
     }
 
-    // Splits the piece containing `at`, appends `text` to the log, and links
-    // a new piece. Adjacent append pieces are coalesced on the next flush.
-    pub fn insert(self: &mut Self, at: usize, text: str) {
-        let offset = self.append.len()
-        self.append.push_str(text)
+    pub fn len(self: &Self) -> usize {
+        let mut total = 0
+        for piece in self.pieces {
+            total += piece.len
+        }
+        return total
+    }
 
+    fn piece_offset(self: &Self, index: usize) -> usize {
+        let mut offset = 0
+        let mut i = 0
+        while i < index {
+            offset += self.pieces[i].len
+            i += 1
+        }
+        return offset
+    }
+
+    fn piece_at(self: &Self, at: usize) -> usize {
+        let mut offset = 0
+        let mut index = 0
+        while index < self.pieces.len() {
+            offset += self.pieces[index].len
+            if at < offset {
+                return index
+            }
+            index += 1
+        }
+        return self.pieces.len() - 1
+    }
+
+    // Splits the piece containing `at` so a later insert or delete can work on
+    // whole pieces only.
+    fn split(self: &mut Self, at: usize) {
+        if self.pieces.len() == 0 or at == 0 or at >= self.len() {
+            return
+        }
         let index = self.piece_at(at)
-        let piece = self.pieces[index]
         let local = at - self.piece_offset(index)
+        if local == 0 {
+            return
+        }
 
+        let piece = self.pieces[index]
         self.pieces[index].len = local
-        self.pieces.insert(index + 1, Piece { origin: 1, start: offset, len: text.len() })
-        self.pieces.insert(index + 2, Piece {
+        self.pieces.insert(index + 1, Piece {
             origin: piece.origin,
             start: piece.start + local,
             len: piece.len - local,
         })
+    }
+
+    pub fn insert(self: &mut Self, at: usize, text: str) {
+        if text.len() == 0 {
+            return
+        }
+
+        let offset = self.append.len()
+        self.append.push_str(text)
+        let piece = Piece { origin: 1, start: offset, len: text.len() }
+
+        if self.pieces.len() == 0 {
+            self.pieces.push(piece)
+        } else {
+            self.split(at)
+            let index = self.piece_at(at)
+            let at_boundary = at == self.piece_offset(index)
+            self.pieces.insert(if at_boundary { index } else { index + 1 }, piece)
+        }
+
+        self.coalesce()
         self.dirty = true
     }
 
     pub fn delete(self: &mut Self, at: usize, len: usize) {
-        self.pieces.truncate_at(at);
-        self.insert(at, "");
+        if len == 0 or self.pieces.len() == 0 {
+            return
+        }
+
+        let end = min(at + len, self.len())
+        if at >= end {
+            return
+        }
+
+        self.split(at)
+        self.split(end)
+
+        let mut offset = 0
+        let mut index = 0
+        while index < self.pieces.len() {
+            let piece = self.pieces[index]
+            let start = offset
+            offset += piece.len
+            if start >= at and offset <= end {
+                self.pieces.remove(index)
+                offset = start
+                continue
+            }
+            index += 1
+        }
+
+        self.coalesce()
         self.dirty = true
     }
 
-    // Materialises the document once, on save.
+    // Merges neighbouring pieces that read contiguous bytes of the same source
+    // and drops the empty ones left behind by edits.
+    fn coalesce(self: &mut Self) {
+        let mut index = 0
+        while index < self.pieces.len() {
+            if self.pieces[index].len == 0 {
+                self.pieces.remove(index)
+                continue
+            }
+
+            if index + 1 < self.pieces.len() {
+                let left = self.pieces[index]
+                let right = self.pieces[index + 1]
+                if left.origin == right.origin and left.start + left.len == right.start {
+                    self.pieces[index].len = left.len + right.len
+                    self.pieces.remove(index + 1)
+                    continue
+                }
+            }
+            index += 1
+        }
+    }
+
     pub fn text(self: &Self) -> str {
         let mut out = str::with_capacity(self.len())
         for piece in self.pieces {
@@ -76,5 +205,21 @@ impl Buffer {
             out.push_str(source.slice(piece.start, piece.start + piece.len))
         }
         return out
+    }
+
+    // Writes the materialised text and folds the append log back into the
+    // original, so a saved buffer starts from a single piece again.
+    pub fn flush(self: &mut Self) -> Option<usize> {
+        let text = self.text()
+        let bytes = fs::write_text(self.path, text) or return None
+
+        self.original = text
+        self.append.clear()
+        self.pieces.clear()
+        if self.original.len() > 0 {
+            self.pieces.push(Piece { origin: 0, start: 0, len: self.original.len() })
+        }
+        self.dirty = false
+        return Some(bytes)
     }
 }
