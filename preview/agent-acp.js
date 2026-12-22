@@ -11,7 +11,10 @@
     registry: "/api/acp/registry",
     state: "/api/acp/state",
     install: "/api/acp/install",
+    prepare: "/api/acp/prepare",
     connect: "/api/acp/connect",
+    auth: "/api/acp/auth",
+    verify: "/api/acp/verify",
     prompt: "/api/acp/prompt",
     decision: "/api/acp/decision",
     model: "/api/acp/model",
@@ -24,6 +27,7 @@
     active: null,
     models: [],
     model: "",
+    promptCaps: {},
     seq: 0,
     busy: false,
     installed: {},
@@ -56,49 +60,143 @@
 
   /* ── registry list ─────────────────────────────────────────────────────── */
 
+  const BRAND = {
+    "amp-acp": "#F34E3F",
+    "antigravity-acp": "#4285F4",
+    auggie: "#F97316",
+    autohand: "#E5484D",
+    bob: "#0F62FE",
+    "claude-acp": "#D97757",
+    cline: "#8B5CF6",
+    "codebuddy-code": "#2FB344",
+    "codex-acp": "#10A37F",
+    "cortex-code": "#7C5CFC",
+    "corust-agent": "#7C8B9A",
+    "crow-cli": "#C9C9C9",
+    deepagents: "#4F46E5",
+    devin: "#0294DE",
+    dimcode: "#F5A524",
+    dirac: "#6366F1",
+    "factory-droid": "#FF6B35",
+    gemini: "#3186FF",
+    "github-copilot-cli": "#C9C9C9",
+    "gitlab-duo": "#FC6D26",
+    "glm-acp-agent": "#3859FF",
+    goose: "#00D2A8",
+    "grok-build": "#C9C9C9",
+    harn: "#94A3B8",
+    junie: "#47E054",
+    kilo: "#00A3FF",
+    kimchi: "#F43F5E",
+    kimi: "#1783FF",
+    "kimi-code": "#1783FF",
+    kiro: "#9046FF",
+    "minimax-code": "#E7352C",
+    "mistral-vibe": "#FA500F",
+    "muse-code": "#8B5CF6",
+    nova: "#22C55E",
+    opencode: "#C9C9C9",
+    "opencode-v2": "#C9C9C9",
+    "pi-acp": "#64748B",
+    poolside: "#4137FF",
+    qoder: "#2ADB5C",
+    "qwen-code": "#615CED",
+    sigit: "#0EA5E9",
+    stakpak: "#F97316",
+    vtcode: "#14B8A6",
+  };
+
+  const markCache = new Map();
+
+  function markFor(agent) {
+    const plate = node("span", "acp-icon");
+    plate.style.setProperty("--mark", BRAND[agent.id] || "#C9C9C9");
+    const cached = markCache.get(agent.id);
+    if (cached) {
+      plate.append(cached.cloneNode(true));
+      return plate;
+    }
+    const fallback = node("span", "acp-initial", (agent.name || "?").slice(0, 1));
+    plate.append(fallback);
+    fetch(`/api/acp/icon?id=${encodeURIComponent(agent.id)}`)
+      .then((res) => (res.ok ? res.text() : ""))
+      .then((svg) => {
+        if (!svg || !svg.includes("<svg")) return;
+        const holder = node("span", "acp-svg");
+        holder.innerHTML = svg;
+        const node0 = holder.firstElementChild;
+        if (node0) {
+          node0.removeAttribute("width");
+          node0.removeAttribute("height");
+          node0.setAttribute("focusable", "false");
+        }
+        markCache.set(agent.id, holder);
+        plate.replaceChildren(holder.cloneNode(true));
+      })
+      .catch(() => {});
+    return plate;
+  }
+
+  function badge(text) {
+    const pill = node("span", "acp-badge", text);
+    return pill;
+  }
+
   function rowFor(agent) {
     const row = node("button", "acp-row");
     row.type = "button";
     row.dataset.id = agent.id;
-
-    if (agent.icon) {
-      const plate = node("span", "acp-icon");
-      const mark = node("img", "acp-mark");
-      mark.src = agent.icon;
-      mark.alt = "";
-      mark.loading = "lazy";
-      plate.append(mark);
-      row.append(plate);
-    } else {
-      row.append(node("span", "acp-icon acp-icon-fallback", (agent.name || "?").slice(0, 1)));
-    }
+    row.append(markFor(agent));
 
     const text = node("span", "acp-text");
-    text.append(node("span", "acp-name", agent.name));
-    const meta = [agent.license, agent.version, agent.runtime].filter(Boolean).join(" · ");
+    const head = node("span", "acp-title");
+    head.append(node("span", "acp-name", agent.name));
+    if (agent.needsAuth && !agent.authenticated) head.append(badge("Sign-in required"));
+    if (agent.supported && !agent.installed) head.append(badge(agent.version ? `v${agent.version}` : "Catalog"));
+    text.append(head);
+
+    const meta = [agent.license, agent.runtime].filter(Boolean).join(" · ");
     text.append(node("span", "acp-desc", agent.description || meta));
     row.append(text);
 
-    const action = node("span", "acp-action");
-    if (!agent.supported) action.textContent = "No build";
-    else if (state.active && state.active.id === agent.id) action.textContent = "Connected";
-    else if (agent.installed) action.textContent = "Connect";
-    else action.textContent = "Install";
+    const action = node("button", `acp-btn${agent.installed ? "" : " is-primary"}`);
+    action.type = "button";
+    if (!agent.supported) {
+      action.textContent = "No build";
+      action.disabled = true;
+    } else if (state.active && state.active.id === agent.id) {
+      action.textContent = "Disconnect";
+      action.className = "acp-btn is-ghost";
+    } else if (!agent.installed) {
+      action.textContent = "Install";
+    } else if (agent.needsAuth && !agent.authenticated) {
+      action.textContent = "Set up";
+    } else {
+      action.textContent = "Connect";
+    }
     if (!agent.supported) row.disabled = true;
-    row.append(action);
 
-    row.addEventListener("click", () => run(agent));
+    action.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (state.active && state.active.id === agent.id) disconnect();
+      else run(agent, action);
+    });
+    row.append(action);
+    row.addEventListener("click", () => {
+      if (state.active && state.active.id === agent.id) return;
+      run(agent, action);
+    });
     return row;
   }
 
   function paintRegistry(host) {
+    if (!host) return;
     host.replaceChildren();
     const supported = state.agents.filter((agent) => agent.supported);
     const unsupported = state.agents.filter((agent) => !agent.supported);
     supported.forEach((agent) => host.append(rowFor(agent)));
     if (unsupported.length) {
-      const note = node("div", "acp-note", `${unsupported.length} agents publish no build for this platform.`);
-      host.append(note);
+      host.append(node("div", "acp-note", `${unsupported.length} agents publish no build for this platform.`));
     }
   }
 
@@ -109,14 +207,132 @@
     return state.agents;
   }
 
+  /* ── setup gate ────────────────────────────────────────────────────────── */
+
+  function setupEls() {
+    return {
+      sheet: document.querySelector("#sheet-agent-setup"),
+      title: document.querySelector("#setup-title"),
+      sub: document.querySelector("#setup-sub"),
+      agent: document.querySelector("#setup-agent"),
+      state: document.querySelector("#setup-state"),
+      login: document.querySelector("#setup-login"),
+      verify: document.querySelector("#setup-verify"),
+      note: document.querySelector("#setup-note"),
+    };
+  }
+
+  function setupState(text, tone) {
+    const { state: host } = setupEls();
+    if (!host) return;
+    host.textContent = text;
+    host.dataset.tone = tone || "idle";
+  }
+
+  function openSetup(agent) {
+    const els = setupEls();
+    if (!els.sheet) return;
+    state.pendingSetup = agent;
+    els.sheet.hidden = false;
+    els.title.textContent = `Set up ${agent.name}`;
+    els.sub.textContent = "This agent needs an account before it can run inside Excode.";
+    els.agent.replaceChildren(markFor(agent), node("b", "", agent.name));
+    els.login.textContent = `Login with ${agent.name}`;
+    els.login.disabled = false;
+    setupState("Waiting for you to start the sign-in.", "idle");
+    els.note.textContent = "A browser window opens on the agent's own sign-in page. Excode detects the moment it completes.";
+  }
+
+  function closeSetup() {
+    const { sheet } = setupEls();
+    if (sheet) sheet.hidden = true;
+  }
+
+  async function startAuth(agent) {
+    const els = setupEls();
+    const method = (agent.authMethods || [])[0];
+    if (!method) {
+      setupState("This agent did not publish a sign-in method.", "bad");
+      return;
+    }
+    els.login.disabled = true;
+    setupState("Starting the sign-in flow…", "busy");
+    const started = await post(API.auth, { methodId: method.id });
+    if (started.error) {
+      els.login.disabled = false;
+      setupState(started.error, "bad");
+      return;
+    }
+    await watchAuth(agent);
+  }
+
+  async function watchAuth(agent) {
+    const els = setupEls();
+    const deadline = Date.now() + 300000;
+    let cursor = 0;
+    let verified = false;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      let data;
+      try {
+        data = await get(`/api/acp/events?since=${cursor}`);
+      } catch (err) {
+        continue;
+      }
+      cursor = data.cursor || cursor;
+      for (const event of data.events || []) {
+        if (event.type !== "auth") continue;
+        if (event.state === "link" && event.url) {
+          window.open(event.url, "_blank", "noopener,noreferrer");
+          setupState("Browser opened. Finish the sign-in there.", "busy");
+        }
+        if (event.state === "done") {
+          setupState("Sign-in reported. Checking the agent…", "busy");
+          verified = await verifyAgent(agent);
+        }
+        if (event.state === "error") setupState(event.message || "Sign-in failed.", "bad");
+      }
+      if (verified) {
+        setupState("Signed in. Connecting…", "good");
+        await connectAgent(agent);
+        return;
+      }
+    }
+    els.login.disabled = false;
+    setupState("Still waiting for the sign-in signal.", "idle");
+    els.note.textContent = "If the browser already finished, press Check again and Excode will test the agent directly.";
+  }
+
+  async function verifyAgent(agent) {
+    setupState("Testing the agent with a short prompt…", "busy");
+    const result = await post(API.verify, { id: agent.id });
+    if (result.ok) {
+      agent.authenticated = true;
+      setupState("The agent answered. Sign-in confirmed.", "good");
+      return true;
+    }
+    setupState(result.message || "The agent still rejects requests.", "bad");
+    return false;
+  }
+
+  async function connectAgent(agent) {
+    try {
+      const session = await post(API.connect, { id: agent.id });
+      if (session.error) throw new Error(session.error);
+      agent.authenticated = true;
+      adopt(agent, session);
+      toast(`${agent.name} connected`);
+    } catch (err) {
+      toast(err.message, true);
+      setupState(err.message, "bad");
+    }
+  }
+
   /* ── install and connect ───────────────────────────────────────────────── */
 
-  async function run(agent) {
-    const host = document.querySelector("#acp-list");
-    const row = host && host.querySelector(`.acp-row[data-id="${agent.id}"]`);
-    const action = row && row.querySelector(".acp-action");
-    if (row) row.disabled = true;
-
+  async function run(agent, button) {
+    const action = button || document.querySelector(`.acp-row[data-id="${agent.id}"] .acp-btn`);
+    if (action) action.disabled = true;
     try {
       if (!agent.installed) {
         if (action) action.textContent = "Installing…";
@@ -125,16 +341,25 @@
         agent.installed = true;
         agent.installedVersion = result.version;
       }
+      if (action) action.textContent = "Checking…";
+      const prepared = await post(API.prepare, { id: agent.id });
+      if (prepared.error) throw new Error(prepared.error);
+      agent.authMethods = prepared.authMethods || [];
+      agent.promptCapabilities = prepared.promptCapabilities || {};
+      agent.needsAuth = agent.authMethods.length > 0;
+      agent.authenticated = Boolean(prepared.authenticated);
+      if (agent.needsAuth && !agent.authenticated) {
+        paintRegistry(document.querySelector("#acp-list"));
+        openSetup(agent);
+        return;
+      }
       if (action) action.textContent = "Connecting…";
-      const session = await post(API.connect, { id: agent.id });
-      if (session.error) throw new Error(session.error);
-      adopt(agent, session);
-      toast(`${agent.name} connected`);
+      await connectAgent(agent);
     } catch (err) {
       toast(err.message, true);
-      if (action) action.textContent = agent.installed ? "Connect" : "Install";
     } finally {
-      if (row) row.disabled = false;
+      if (action) action.disabled = false;
+      paintRegistry(document.querySelector("#acp-list"));
     }
   }
 
@@ -145,6 +370,7 @@
     const modelOption = (session.configOptions || []).find((option) => option.id === "model");
     state.models = (modelOption && modelOption.options) || [];
     state.model = (modelOption && modelOption.currentValue) || "";
+    state.promptCaps = session.promptCapabilities || {};
     state.seq = 0;
     paintStatus();
     window.Excode?.paintAgentRow?.();
@@ -152,6 +378,7 @@
     paintRegistry(document.querySelector("#acp-list"));
     closeSheet();
     announce(session);
+    window.Excode?.paintAttachState?.();
   }
 
   function announce(session) {
@@ -256,6 +483,7 @@
     paintModelPicker();
     paintRegistry(document.querySelector("#acp-list"));
     window.Excode?.paintAgentRow?.();
+    window.Excode?.paintAttachState?.();
   }
 
   function closeSheet() {
@@ -265,11 +493,12 @@
 
   /* ── conversation ──────────────────────────────────────────────────────── */
 
-  function send(text) {
+  function send(text, attachments) {
     if (!state.active) {
       toast("Connect an agent first", true);
       return;
     }
+    window.Excode?.recordEvent?.({ type: "user", text });
     if (state.busy) {
       toast("The agent is still working on the previous turn", true);
       return;
@@ -280,10 +509,14 @@
 
     const thoughtBox = node("details", "acp-thought");
     thoughtBox.hidden = true;
-    thoughtBox.append(node("summary", "", "Thinking"));
+    const thoughtLabel = node("summary", "", "Thinking");
+    thoughtBox.append(thoughtLabel);
     const thoughtText = node("div", "acp-thought-text");
     thoughtBox.append(thoughtText);
     body.append(thoughtBox);
+
+    const planHost = node("div", "acp-plan");
+    body.append(planHost);
 
     const answer = node("div", "acp-answer");
     body.append(answer);
@@ -294,7 +527,9 @@
 
     state.busy = true;
     paintSend();
-    stream(text, body, answer, thoughtBox, thoughtText, tools, decisions)
+    document.querySelector("#chat-tab")?.classList.add("is-running");
+    document.querySelector("#chat-tab")?.classList.remove("has-unread");
+    stream(text, { body, answer, thoughtBox, thoughtLabel, thoughtText, tools, decisions, planHost, attachments })
       .catch((err) => {
         body.classList.add("is-notice");
         body.textContent = err.message;
@@ -306,11 +541,12 @@
       });
   }
 
-  async function stream(text, body, answer, thoughtBox, thoughtText, tools, decisions) {
+  async function stream(text, ui) {
+    ui.attachments = ui.attachments || [];
     const response = await fetch(API.prompt, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, since: state.seq }),
+      body: JSON.stringify({ text, since: state.seq, attachments: ui.attachments || [] }),
     });
     if (!response.ok || !response.body) throw new Error(`agent stream failed (${response.status})`);
     const reader = response.body.getReader();
@@ -335,25 +571,54 @@
           continue;
         }
         state.seq = Math.max(state.seq, event.seq || 0);
-        apply(event, { body, answer, thoughtBox, thoughtText, tools, decisions });
+        apply(event, ui);
       }
     }
+  }
+
+  function renderInto(host, text) {
+    host.replaceChildren();
+    if (window.ExcodeThread) host.append(window.ExcodeThread.render(text));
+    else host.textContent = text;
   }
 
   function apply(event, ui) {
     switch (event.type) {
       case "message":
-        ui.answer.textContent += event.text;
+        ui.text = (ui.text || "") + event.text;
+        if (!ui.queued) {
+          ui.queued = true;
+          requestAnimationFrame(() => {
+            ui.queued = false;
+            renderInto(ui.answer, ui.text || "");
+            const thread = document.querySelector("#thread");
+            if (thread) thread.scrollTop = thread.scrollHeight;
+          });
+        }
         break;
       case "thought":
+        if (!ui.thoughtAt) ui.thoughtAt = Date.now();
         ui.thoughtBox.hidden = false;
         ui.thoughtText.textContent += event.text;
         break;
       case "tool":
         paintTool(ui.tools, event);
+        if (event.title) window.Excode?.recordEvent?.({ type: "tool", title: event.title, kind: event.kind });
+        break;
+      case "plan":
+        ui.planHost.replaceChildren();
+        if (window.ExcodeThread && (event.entries || []).length) {
+          ui.planHost.append(window.ExcodeThread.plan(event.entries));
+        }
         break;
       case "decision":
         paintDecision(ui.decisions, event);
+        window.Excode?.recordEvent?.({
+          type: "decision",
+          kind: (event.decision || {}).kind,
+          title: (event.decision || {}).title,
+        });
+        window.Excode?.persistSession?.();
         break;
       case "applied":
         ui.answer.insertAdjacentElement("afterend", node("div", "acp-applied", `Written · ${shortPath(event.path)}`));
@@ -374,8 +639,21 @@
         ui.body.textContent = event.message;
         break;
       case "turn":
+        if (ui.text) window.Excode?.recordEvent?.({ type: "assistant", text: ui.text });
+        window.Excode?.persistSession?.();
+        document.querySelector("#chat-tab")?.classList.remove("is-running");
+        if (document.querySelector(".pane.is-active")?.dataset.pane !== "home") {
+          document.querySelector("#chat-tab")?.classList.add("has-unread");
+        }
+        if (ui.thoughtAt) {
+          const seconds = Math.max(1, Math.round((Date.now() - ui.thoughtAt) / 1000));
+          ui.thoughtLabel.textContent = `Thought for ${seconds}s`;
+        }
         if (event.state === "cancelled") ui.body.classList.remove("is-streaming");
-        ui.thoughtBox.hidden = true;
+        ui.thoughtBox.open = false;
+        break;
+      case "auth":
+      case "prepared":
         break;
       default:
         break;
@@ -442,9 +720,14 @@
 
     if (where && where !== title) card.append(node("div", "review-path", where));
     if (data.diff) {
-      const pre = node("pre", "review-body");
-      pre.textContent = data.diff.slice(0, 4000);
-      card.append(pre);
+      const text = data.diff.slice(0, 4000);
+      if (window.ExcodeThread && /^(---|\+\+\+|@@|\+|\s)/m.test(text)) {
+        card.append(window.ExcodeThread.diff(text));
+      } else {
+        const pre = node("pre", "review-body");
+        pre.textContent = text;
+        card.append(pre);
+      }
     }
     if (data.rawInput && data.rawInput.command) {
       const pre = node("pre", "review-body");
@@ -506,10 +789,26 @@
     });
   }
 
+  function wireSetup() {
+    const { login, verify, sheet } = setupEls();
+    if (!sheet) return;
+    sheet.querySelectorAll("[data-close]").forEach((item) => item.addEventListener("click", closeSetup));
+    login?.addEventListener("click", () => {
+      const agent = state.agents.find((item) => item.needsAuth && !item.authenticated) || state.pendingSetup;
+      if (agent) startAuth(agent);
+    });
+    verify?.addEventListener("click", async () => {
+      const agent = state.pendingSetup;
+      if (!agent) return;
+      if (await verifyAgent(agent)) await connectAgent(agent);
+    });
+  }
+
   async function boot() {
     const host = document.querySelector("#acp-list");
     if (!host) return;
     wireTabs();
+    wireSetup();
     paintStatus();
     try {
       const snapshot = await get(API.state);
@@ -532,6 +831,7 @@
 
   window.ExcodeAcp = {
     boot,
+    capabilities: () => state.promptCaps,
     send,
     disconnect,
     models,
