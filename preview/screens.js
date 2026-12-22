@@ -960,6 +960,20 @@ function renderAgentConfig() {
     modelField.append(load);
     host.append(modelField);
 
+    const vision = el("button", "excode-toggle" + (agent.vision ? " is-on" : ""));
+    vision.type = "button";
+    vision.setAttribute("role", "switch");
+    vision.setAttribute("aria-checked", String(Boolean(agent.vision)));
+    vision.append(el("span", "excode-toggle-track"));
+    vision.append(el("span", "excode-toggle-label", agent.vision ? "Images accepted" : "Text only"));
+    vision.addEventListener("click", () => {
+      agent.vision = !agent.vision;
+      vision.classList.toggle("is-on", agent.vision);
+      vision.setAttribute("aria-checked", String(Boolean(agent.vision)));
+      vision.querySelector(".excode-toggle-label").textContent = agent.vision ? "Images accepted" : "Text only";
+    });
+    host.append(configField("Input", "PROMPT CONTENT", vision));
+
     const note = el("div", "excode-config-note");
     note.append(el("span", "excode-status-dot"));
     note.append(el("span", null, "The key stays in this device's storage and is sent only to the endpoint above."));
@@ -1069,6 +1083,7 @@ function wireOnboarding() {
       args: (agent.args || "").split(" ").filter(Boolean),
       socket: agent.socket,
       transport: agent.transport,
+      vision: Boolean(agent.vision),
     };
     window.ExcodeAcp?.disconnect?.();
     localStorage.setItem("excode-agent-kind", "custom");

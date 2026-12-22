@@ -280,15 +280,19 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 20px;
-  border-radius: 7px;
+  padding: 9px 20px;
+  border-radius: 8px;
   font-size: 13px;
-  font-weight: 600;
-  background: #1c1c1c;
-  border: none;
-  color: var(--fg-default);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .25);
+  font-weight: 650;
+  background: #ffffff;
+  border: 1px solid #ffffff;
+  color: #0a0a0a;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+  cursor: pointer;
 }
+
+.excode-navbtn:active { background: #e9e9e9; border-color: #e9e9e9; }
+.excode-navbtn:disabled { opacity: .45; cursor: not-allowed; }
 
 .excode-navbtn.is-secondary {
   background: transparent;
@@ -918,3 +922,36 @@
 
 .engine-advanced summary::-webkit-details-marker { display: none; }
 .engine-advanced[open] summary { margin-bottom: 9px; color: #8a8a8a; }
+
+.excode-toggle {
+  display: inline-flex; align-items: center; gap: 9px; padding: 6px 10px 6px 6px;
+  border-radius: 999px; border: 1px solid var(--border-default); background: #101010;
+  color: var(--fg-muted); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
+}
+.excode-toggle-track {
+  position: relative; width: 30px; height: 17px; border-radius: 999px; background: #262626; flex: none;
+  transition: background .18s ease;
+}
+.excode-toggle-track::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%;
+  background: #8d8d8d; transition: transform .18s ease, background .18s ease;
+}
+.excode-toggle.is-on { color: var(--fg-default); }
+.excode-toggle.is-on .excode-toggle-track { background: #2f4a3a; }
+.excode-toggle.is-on .excode-toggle-track::after { transform: translateX(13px); background: #7ecb8f; }
+
+.set-pkg-list { display: flex; flex-direction: column; gap: 1px; }
+.set-pkg {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg-raised, #101010);
+  border: 1px solid var(--border-default, #ffffff14);
+  border-radius: 10px;
+}
+.set-pkg + .set-pkg { margin-top: 6px; }
+.set-pkg .set-row-label { font-size: 13px; }
+.set-pkg .set-row-desc { font-size: 11px; color: var(--fg-subtle, #8a8a8a); }
+.set-pkg .set-row-text { min-width: 0; }
+.set-pkg.is-off { opacity: .62; }
+.set-pkg .set-chip { flex: none; }
+.set-rescan.is-busy { opacity: .6; pointer-events: none; }

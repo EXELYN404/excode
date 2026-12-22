@@ -4,64 +4,17 @@
   const SUPPORT_URL = "https://sociabuzz.com/exelynresearch/tribe";
   const STORE_KEY = "excode-settings";
 
-  const PACKAGES = [
-    { name: "ash", version: "1.36", meta: "runtime · 112 KB", installed: true },
-    { name: "coreutils-static", version: "9.5", meta: "runtime · 1.4 MB", installed: true },
-    { name: "busybox-extras", version: "1.37", meta: "runtime · 620 KB", installed: true },
-    { name: "lyn", version: "1.3.0", meta: "toolchain · 9.2 MB", installed: true },
-    { name: "lyn-lsp", version: "1.3.0", meta: "toolchain · 3.1 MB", installed: false },
-    { name: "git", version: "2.47", meta: "util · 6.8 MB", installed: false },
-    { name: "ripgrep", version: "14.1", meta: "util · 1.2 MB", installed: false },
-    { name: "fd", version: "10.2", meta: "util · 890 KB", installed: false },
-  ];
-
-  const PROVIDERS = [
-    { id: "anthropic", name: "Anthropic", hint: "Claude Sonnet 4.6 · Opus 4.8", key: true },
-    { id: "openai", name: "OpenAI", hint: "GPT-4o · o3-mini", key: true },
-    { id: "gemini", name: "Gemini", hint: "2.5 Pro · 2.5 Flash", key: true },
-    { id: "openrouter", name: "OpenRouter", hint: "any routed model", key: true },
-    { id: "groq", name: "Groq", hint: "Llama 3.3 70B · Kimi K2", key: true },
-    { id: "deepseek", name: "DeepSeek", hint: "Chat · Reasoner", key: true },
-    { id: "mistral", name: "Mistral", hint: "Large · Small", key: true },
-    { id: "xai", name: "xAI", hint: "Grok 3 · Grok 3 Mini", key: true },
-    { id: "ollama", name: "Ollama", hint: "http://127.0.0.1:11434/v1", key: false },
-  ];
-
   const DEFAULTS = {
-    restore: true,
-    reopen: true,
-    confirmDelete: true,
-    autosave: 2,
-    channel: 0,
-    theme: 1,
-    density: 0,
     uiScale: 100,
     editorSize: 13,
     lineHeight: 1,
     lineNumbers: true,
     completions: true,
-    ghostDelay: 300,
-    ghostUnit: 0,
     brackets: true,
     wordWrap: false,
-    formatOnSave: false,
     tabSize: 1,
-    shell: 0,
     shellSize: 12,
-    scrollback: 1,
-    cursor: 0,
     extraKeys: true,
-    defaultAgent: "Exelyn Agent",
-    approvals: true,
-    streaming: true,
-    timeout: 120,
-    promptTab: 0,
-  };
-
-  const PROMPTS = {
-    Agent: "You are the coding agent inside Excode. Work only inside the open workspace, prefer Lyn for new modules, and show a diff before writing.",
-    Ask: "Answer questions about the open workspace. Quote the file and line you are reasoning about, and keep answers short.",
-    Plan: "Draft an implementation plan with ordered steps, the files each step touches, and the checks that prove the step is done.",
   };
 
   const state = Object.assign({}, DEFAULTS, readStore());
@@ -244,6 +197,73 @@
     return el("p", "set-note", text);
   }
 
+  function formatSize(bytes) {
+    if (!bytes) return "";
+    const units = ["B", "KB", "MB", "GB"];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024;
+      unit += 1;
+    }
+    return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+  }
+
+  function pkgRow(name, desc, chip, state) {
+    const node = el("div", `set-pkg${state ? " is-" + state : ""}`);
+    const text = el("div", "set-row-text");
+    text.append(el("div", "set-row-label", name));
+    if (desc) text.append(el("div", "set-row-desc", desc));
+    node.append(text, el("span", "set-chip", chip));
+    return node;
+  }
+
+  async function loadToolchain(userspace, lyn, packages) {
+    let data;
+    try {
+      const res = await fetch("/api/toolchain", { cache: "no-store" });
+      data = await res.json();
+    } catch (err) {
+      userspace.replaceChildren(note(`Toolchain unavailable: ${err.message}`));
+      lyn.replaceChildren();
+      packages.replaceChildren();
+      return;
+    }
+    if (data.error) {
+      userspace.replaceChildren(note(data.error));
+      return;
+    }
+    const space = data.userspace || {};
+    userspace.replaceChildren();
+    if (space.root) userspace.append(pkgRow("Userspace root", space.root, "mounted", "ok"));
+    if (space.shell) {
+      const login = (space.shells || []).find((shell) => shell.name === space.shell);
+      userspace.append(pkgRow("Login shell", login ? login.path : space.shell, "default", "ok"));
+    }
+    (space.shells || []).forEach((shell) => {
+      userspace.append(pkgRow(shell.name, shell.path, "ready", "ok"));
+    });
+
+    const compiler = data.compiler || {};
+    lyn.replaceChildren();
+    lyn.append(
+      pkgRow(
+        "Lyn compiler",
+        compiler.present ? compiler.version || compiler.path : `${compiler.declared || "lync"} is not on PATH yet`,
+        compiler.present ? "installed" : "missing",
+        compiler.present ? "ok" : "off"
+      )
+    );
+
+    packages.replaceChildren();
+    (data.packages || []).forEach((pkg) => {
+      const version = pkg.version && pkg.version !== pkg.name ? pkg.version : "";
+      const desc = pkg.present ? version || pkg.path : `${pkg.kind} · not installed`;
+      const chip = pkg.present ? formatSize(pkg.size) || "ready" : "missing";
+      packages.append(pkgRow(pkg.name, desc, chip, pkg.present ? "ok" : "off"));
+    });
+  }
+
   function supportCard() {
     const card = el("section", "support-card");
     const head = el("div", "support-card-head");
@@ -266,206 +286,108 @@
 
   const PAGES = [
     {
-      id: "general",
-      title: "General",
-      sub: "Startup, sessions, updates",
-      glyph: "i-sliders",
-      build(body) {
-        body.append(groupLabel("SESSION"));
-        body.append(row(toggle("restore"), "Restore last workspace", "Reopen the folder you had open when the app closed."));
-        body.append(row(toggle("reopen"), "Reopen editors", "Bring back the tabs from the previous session."));
-        body.append(row(toggle("confirmDelete"), "Confirm before delete", "Ask before removing a file or a folder."));
-        body.append(groupLabel("FILES"));
-        body.append(stacked(segment("autosave", ["Off", "On focus", "Delay"]), "Auto-save", "Write buffer changes to disk."));
-        body.append(groupLabel("UPDATES"));
-        body.append(stacked(segment("channel", ["Stable", "Beta"]), "Update channel", "Release stream for the app and the Lyn toolchain."));
-        body.append(note("Updates install from signed packages. The engine never contacts a network host unless an agent you configured does."));
-      },
-    },
-    {
-      id: "appearance",
-      title: "Appearance",
-      sub: "Theme, density, type",
+      id: "display",
+      title: "Display",
+      sub: "Scale, type, rhythm",
       glyph: "i-eye",
       build(body) {
-        body.append(groupLabel("THEME"));
-        body.append(stacked(segment("theme", ["System", "Dark", "Light"]), "Colour scheme", "Dark is the default on every device."));
-        body.append(stacked(segment("density", ["Compact", "Comfortable"]), "Density", "Row height across lists and panes."));
+        body.append(groupLabel("SURFACE"));
         body.append(row(stepper("uiScale", 85, 115, 5, (v) => v + "%"), "Interface scale", "Scales text and controls together."));
-        body.append(groupLabel("EDITOR TYPE"));
-        body.append(row(stepper("editorSize", 11, 20, 1, (v) => v + " px"), "Font size", "Monospace size in the editor and the shell."));
+        body.append(row(stepper("editorSize", 11, 20, 1, (v) => v + " px"), "Code size", "Monospace size in the editor."));
         body.append(stacked(segment("lineHeight", ["1.4", "1.6", "1.8"], true), "Line height", "Vertical rhythm of code lines."));
+        body.append(groupLabel("CODE"));
         body.append(row(toggle("lineNumbers"), "Line numbers", "Show the gutter with absolute line numbers."));
+        body.append(row(toggle("wordWrap"), "Word wrap", "Wrap long lines at the viewport edge."));
       },
     },
     {
       id: "editor",
       title: "Editor",
-      sub: "Lyn language, completion, snippets",
+      sub: "Lyn language and behaviour",
       glyph: "i-code",
       build(body) {
-        body.append(groupLabel("LANGUAGE"));
-        body.append(note("Lyn is registered for .lyn files and lyn.json manifests: file icon, keyword/type/operator classes, snippets and completion."));
-        body.append(row(toggle("completions"), "Inline completions", "Ghost text while you type — Tab accepts, Esc dismisses."));
-        body.append(row(stepper("ghostDelay", 100, 1200, 100, (v) => v + " ms"), "Ghost text delay", "Wait time after typing stops."));
+        body.append(groupLabel("LYN"));
+        body.append(note(".lyn files and lyn.json manifests get the Lyn file mark, syntax classes, snippets and inline completion."));
+        body.append(row(toggle("completions"), "Inline completions", "Ghost text while you type. Tab accepts, Esc dismisses."));
         body.append(stacked(segment("tabSize", ["2", "4", "8"], true), "Tab size", "Indent width for Tab and auto-indent."));
         body.append(groupLabel("BEHAVIOUR"));
         body.append(row(toggle("brackets"), "Auto-close brackets", "Pair (), [], {} and quotes as you type."));
-        body.append(row(toggle("wordWrap"), "Word wrap", "Wrap long lines at the viewport edge."));
-        body.append(row(toggle("formatOnSave"), "Format on save", "Run the Lyn formatter before writing."));
-        body.append(groupLabel("SNIPPETS"));
-        body.append(linkRow("snippets", "Lyn snippets", "fn · mod · struct · match · test"));
-      },
-    },
-    {
-      id: "snippets",
-      title: "Lyn snippets",
-      sub: "Bundled templates",
-      glyph: "i-sparkle",
-      build(body) {
-        body.append(groupLabel("FUNCTIONS"));
-        body.append(codeBlock("fn", "fn name(args: Type) -> Type {\n    return value\n}"));
-        body.append(groupLabel("MODULES"));
-        body.append(codeBlock("mod", "mod name\n\npub fn init() -> void {\n}"));
-        body.append(groupLabel("TYPES"));
-        body.append(codeBlock("struct", "pub struct Name {\n    field: Type,\n}"));
-        body.append(groupLabel("CONTROL"));
-        body.append(codeBlock("match", "match value {\n    Pattern => handle(value),\n    _ => fallback(),\n}"));
-        body.append(codeBlock("test", "test \"name\" {\n    assert(actual == expected)\n}"));
+        body.append(note("Snippets are live in the editor: type fn, mod, struct, match or test and press Tab."));
       },
     },
     {
       id: "shell",
       title: "Exelyn Shell",
-      sub: "PTY, shell, integration",
+      sub: "Terminal and extra keys",
       glyph: "i-terminal",
       build(body) {
         body.append(groupLabel("SESSION"));
-        body.append(stacked(segment("shell", ["ash", "mksh", "dash"]), "Login shell", "Runs inside the Exelyn userspace, not the host."));
-        body.append(row(stepper("shellSize", 10, 18, 1, (v) => v + " px"), "Terminal font size", "Monospace size in the shell pane."));
-        body.append(stacked(segment("scrollback", ["2k", "5k", "10k"], true), "Scrollback", "Lines kept in memory per session."));
-        body.append(stacked(segment("cursor", ["Block", "Bar", "Underline"], true), "Cursor", "Shape drawn at the prompt."));
+        body.append(row(stepper("shellSize", 10, 18, 1, (v) => v + " px"), "Terminal size", "Monospace size in the shell pane."));
+        body.append(note("The shell runs inside the Exelyn userspace beside the workspace, so paths and permissions match the editor."));
         body.append(groupLabel("INPUT"));
         body.append(row(toggle("extraKeys"), "Extra keys bar", "Tab, Ctrl, Esc, arrows and code symbols above the keyboard."));
-        body.append(groupLabel("INTEGRATION"));
-        body.append(note("Paste the snippet into ~/.profile, then reopen the session. Tabs then show a live directory and a status dot."));
-        body.append(
-          codeBlock(
-            "ash",
-            "__excode_prompt() {\n    local code=$?\n    printf '\\033]133;D;%s\\007' \"$code\"\n    printf '\\033]7;file://%s%s\\007' \"$HOSTNAME\" \"$PWD\"\n}\nPROMPT_COMMAND=\"__excode_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}\""
-          )
-        );
       },
     },
     {
       id: "agent",
       title: "Agent",
-      sub: "Providers, keys, approval",
+      sub: "Transport, model, attachments",
       glyph: "i-message",
       build(body) {
-        body.append(groupLabel("DEFAULT"));
-        body.append(row(el("span", "set-chip", state.defaultAgent), "Active agent", "Switch agents from the Agent tab."));
-        body.append(row(toggle("approvals"), "Require approval", "Every write waits for Accept in the diff sheet."));
-        body.append(row(toggle("streaming"), "Stream responses", "Render tokens as they arrive."));
-        body.append(row(stepper("timeout", 30, 600, 30, (v) => v + " s"), "Turn timeout", "Cancel a turn that stops responding."));
-        body.append(groupLabel("PROVIDER KEYS"));
-        body.append(note("Keys stay in the encrypted workspace store on this device. Nothing is uploaded by the app itself."));
-        PROVIDERS.forEach((provider) => {
-          const node = el("button", "set-provider");
-          node.type = "button";
-          const text = el("span", "set-row-text");
-          text.append(el("span", "set-row-label", provider.name));
-          text.append(el("span", "set-row-desc", provider.hint));
-          const tail = el("span", "set-provider-state" + (provider.key ? "" : " is-local"), provider.key ? "Add key" : "Local");
-          node.append(text, tail);
-          node.addEventListener("click", () => {
-            tail.textContent = provider.key ? "Key set" : "Local";
-            tail.classList.add("is-set");
-          });
-          body.append(node);
+        const acp = window.ExcodeAcp;
+        const active = acp && acp.isActive();
+        const caps = active ? acp.capabilities() || {} : {};
+        body.append(groupLabel("CONNECTION"));
+        body.append(row(el("span", "set-chip", active ? acp.name() : "none"), "Active agent", active ? "ACP · running on this device" : "Open the agent picker to connect one."));
+        const switchRow = el("button", "set-link");
+        switchRow.type = "button";
+        const switchLead = el("span", "set-link-icon");
+        switchLead.append(icon("i-cpu", 15));
+        const switchText = el("span", "set-row-text");
+        switchText.append(el("span", "set-row-label", "Switch agent"), el("span", "set-row-desc", "ACP registry or a custom transport"));
+        switchRow.append(switchLead, switchText, icon("i-chevron-right", 14));
+        switchRow.addEventListener("click", () => {
+          closeSheet();
+          document.getElementById("sheet-agent").hidden = false;
         });
-        body.append(linkRow("presets", "Agent presets", "One-tap templates for CLI, REST, socket"));
+        body.append(switchRow);
+        body.append(groupLabel("PROMPT CONTENT"));
+        body.append(row(el("span", "set-chip", caps.image ? "accepted" : "unavailable"), "Images", "Sent to the agent as binary content."));
+        body.append(row(el("span", "set-chip", "accepted"), "Text files", "Referenced by path so the agent reads them with its tools."));
+        body.append(note("Excode reads these capabilities from the agent at connect time, so the attach button reflects what the running agent accepts."));
       },
     },
     {
-      id: "presets",
-      title: "Agent presets",
-      sub: "One-tap templates",
-      glyph: "i-sparkle",
-      build(body) {
-        const presets = [
-          ["Custom CLI agent", "Runs a binary inside the Exelyn Shell", "i-terminal"],
-          ["OpenAI-compatible REST", "OpenRouter, Groq, Ollama, any /v1 endpoint", "i-globe"],
-          ["Local socket agent", "Your own server over Unix socket or HTTP", "i-cpu"],
-        ];
-        presets.forEach(([title, sub, glyph]) => {
-          const node = el("button", "set-preset");
-          node.type = "button";
-          const mark = el("span", "set-preset-icon");
-          mark.append(icon(glyph, 16));
-          const text = el("span", "set-row-text");
-          text.append(el("span", "set-row-label", title), el("span", "set-row-desc", sub));
-          node.append(mark, text, el("span", "set-chip", "Use"));
-          body.append(node);
-        });
-        body.append(note("A preset is a JSON descriptor. Commit it to .excode/agents.json to share it with a workspace."));
-      },
-    },
-    {
-      id: "prompts",
-      title: "Prompts",
-      sub: "Agent, ask and plan",
-      glyph: "i-message",
-      build(body) {
-        body.append(stacked(segment("promptTab", ["Agent", "Ask", "Plan"]), "Mode", "Each mode keeps its own system prompt."));
-        Object.entries(PROMPTS).forEach(([mode, text]) => {
-          body.append(groupLabel(mode.toUpperCase()));
-          const box = el("div", "set-prompt");
-          box.append(el("p", null, text));
-          body.append(box);
-        });
-      },
-    },
-    {
-      id: "userspace",
-      title: "Userspace",
-      sub: "Packages and toolchain",
+      id: "toolchain",
+      title: "Toolchain",
+      sub: "Userspace, compiler, packages",
       glyph: "i-cpu",
       build(body) {
-        body.append(groupLabel("RUNTIME"));
-        body.append(row(el("span", "set-chip", "aarch64 · 34 MB"), "Exelyn userspace", "ash 1.36 · coreutils static"));
-        body.append(row(el("span", "set-chip", "1.3.0"), "Lyn toolchain", "compiler · formatter · test runner"));
+        body.append(groupLabel("USERSPACE"));
+        const userspace = el("div", "set-pkg-list");
+        userspace.append(el("p", "set-note", "Reading the userspace image on this device."));
+        body.append(userspace);
+        body.append(groupLabel("LYN TOOLCHAIN"));
+        const lyn = el("div", "set-pkg-list");
+        body.append(lyn);
+        body.append(note("The release carries the compiler inside the userspace image. A host build only reports what its PATH exposes."));
         body.append(groupLabel("PACKAGES"));
-        PACKAGES.forEach((pkg) => {
-          const node = el("div", "set-pkg");
-          const text = el("div", "set-row-text");
-          text.append(el("div", "set-row-label", pkg.name + " " + pkg.version));
-          text.append(el("div", "set-row-desc", pkg.meta));
-          const action = el("button", "pkg-action" + (pkg.installed ? " is-done" : ""), pkg.installed ? "Installed" : "Install");
-          action.type = "button";
-          action.addEventListener("click", () => {
-            pkg.installed = true;
-            action.textContent = "Installed";
-            action.classList.add("is-done");
-          });
-          node.append(text, action);
-          body.append(node);
+        const packages = el("div", "set-pkg-list");
+        body.append(packages);
+        const rescan = el("button", "set-link set-rescan");
+        rescan.type = "button";
+        const rescanLead = el("span", "set-link-icon");
+        rescanLead.append(icon("i-rotate", 15));
+        const rescanText = el("span", "set-row-text");
+        rescanText.append(el("span", "set-row-label", "Rescan"), el("span", "set-row-desc", "Re-read the userspace and compiler"));
+        rescan.append(rescanLead, rescanText, icon("i-chevron-right", 14));
+        body.append(rescan);
+        body.append(note("Package actions run against the userspace image that ships with the release, so versions and paths here are the ones the shell uses."));
+        loadToolchain(userspace, lyn, packages);
+        rescan.addEventListener("click", () => {
+          rescan.classList.add("is-busy");
+          loadToolchain(userspace, lyn, packages).then(() => rescan.classList.remove("is-busy"));
         });
-      },
-    },
-    {
-      id: "storage",
-      title: "Storage",
-      sub: "Workspace and cache",
-      glyph: "i-files",
-      build(body) {
-        body.append(groupLabel("WORKSPACE"));
-        body.append(row(el("span", "set-chip", "internal"), "Location", "/data/data/com.exelyn.excode/files/workspace"));
-        body.append(row(el("span", "set-chip", "18.4 MB"), "Project data", "source, index and session logs"));
-        body.append(row(el("span", "set-chip", "412 KB"), "Engine", "excode-core, statically linked"));
-        body.append(groupLabel("MAINTENANCE"));
-        body.append(linkRow("storage", "Clear caches", "Index, thumbnails and stale sockets", "i-rotate"));
-        body.append(linkRow("storage", "Export workspace", "Write a .tar of the open project", "i-arrow-down"));
       },
     },
     {
@@ -475,35 +397,34 @@
       glyph: "i-settings",
       build(body) {
         body.append(groupLabel("EXCODE"));
-        body.append(row(el("span", "set-chip", "1.1.0"), "Version", "arm64-v8a · API 35"));
-        body.append(row(el("span", "set-chip", "1.3.0"), "Lyn engine", "ahead-of-time, explicit allocation"));
-        body.append(row(el("span", "set-chip", "local"), "Backend", "no remote control, no hosted service"));
+        body.append(row(el("span", "set-chip", "1.1.1"), "Version", "Excode for Android · com.exelyn.excode"));
+        body.append(row(el("span", "set-chip", "1.3.0"), "Lyn engine", "Ahead-of-time compilation, explicit allocation"));
+        body.append(row(el("span", "set-chip", "local"), "Backend", "Runs on the device, no hosted service"));
         body.append(groupLabel("RESOURCES"));
         body.append(linkRow("about", "Documentation", "docs/lyn-language.md", "i-external"));
-        body.append(linkRow("about", "Release notes", "github.com/EXELYN404/excode", "i-external"));
+        body.append(linkRow("about", "Source", "github.com/EXELYN404/excode", "i-external"));
+        body.append(groupLabel("WORKSPACE"));
+        const reset = el("button", "set-link");
+        reset.type = "button";
+        const resetLead = el("span", "set-link-icon");
+        resetLead.append(icon("i-rotate", 15));
+        const resetText = el("span", "set-row-text");
+        resetText.append(el("span", "set-row-label", "Reset onboarding"), el("span", "set-row-desc", "Show the first-run screens again"));
+        reset.append(resetLead, resetText, icon("i-chevron-right", 14));
+        reset.addEventListener("click", () => {
+          try {
+            localStorage.removeItem("excode-onboarding");
+          } catch (err) {
+            /* ignore */
+          }
+          location.reload();
+        });
+        body.append(reset);
         body.append(groupLabel("SUPPORT"));
         body.append(supportCard());
       },
     },
   ];
-
-  function codeBlock(label, code) {
-    const box = el("div", "set-code");
-    const head = el("div", "set-code-head");
-    head.append(el("span", "set-code-label", label));
-    const copy = el("button", "set-code-copy", "Copy");
-    copy.type = "button";
-    copy.addEventListener("click", () => {
-      navigator.clipboard?.writeText(code).then(() => {
-        copy.textContent = "Copied";
-        setTimeout(() => (copy.textContent = "Copy"), 1600);
-      }).catch(() => {});
-    });
-    head.append(copy);
-    const pre = el("pre", "set-code-body", code);
-    box.append(head, pre);
-    return box;
-  }
 
   /* ── Router ─────────────────────────────────────────────────────────────── */
 
@@ -543,7 +464,7 @@
     const titles = el("div", "settings-titles");
     titles.append(el("h2", "settings-title", current ? current.title : "Settings"));
     titles.append(
-      el("p", "settings-sub", current ? current.sub : "excode 1.1.0 · local workspace · Lyn 1.3.0")
+      el("p", "settings-sub", current ? current.sub : "Excode 1.1.1 · local workspace · Lyn 1.3.0")
     );
     lead.append(titles);
 
@@ -560,11 +481,11 @@
       current.build(body);
     } else {
       body.append(groupLabel("PREFERENCES"));
-      PAGES.filter((page) => ["general", "appearance", "editor", "shell", "agent", "prompts"].includes(page.id)).forEach(
-        (page) => body.append(linkRow(page.id, page.title, page.sub, page.glyph))
+      PAGES.filter((page) => ["display", "editor", "shell", "agent"].includes(page.id)).forEach((page) =>
+        body.append(linkRow(page.id, page.title, page.sub, page.glyph))
       );
       body.append(groupLabel("SYSTEM"));
-      PAGES.filter((page) => ["userspace", "storage", "about"].includes(page.id)).forEach((page) =>
+      PAGES.filter((page) => ["toolchain", "about"].includes(page.id)).forEach((page) =>
         body.append(linkRow(page.id, page.title, page.sub, page.glyph))
       );
       body.append(supportCard());
