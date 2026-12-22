@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Excode</string>
+    <string name="app_name">EXCODE</string>
     <string name="tab_explorer">Explorer</string>
     <string name="tab_editor">Editor</string>
     <string name="tab_shell">Shell</string>
