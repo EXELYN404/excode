@@ -29,9 +29,9 @@ function icon(id, size) {
 
 /* ── Backend ───────────────────────────────────────────────────────────────── */
 
-async function apiGet(route, params) {
+async function apiGet(route, params, signal) {
   const query = new URLSearchParams(params || {}).toString();
-  const res = await fetch(query ? `${route}?${query}` : route, { cache: "no-store" });
+  const res = await fetch(query ? `${route}?${query}` : route, { cache: "no-store", signal });
   return res.json();
 }
 
@@ -1086,7 +1086,7 @@ const termEl = $("#term");
 const termOut = el("div", "term-out");
 termOut.id = "term-out";
 termOut.setAttribute("role", "log");
-termOut.setAttribute("aria-live", "polite");
+termOut.setAttribute("aria-live", "off");
 const termBar = el("form", "term-bar");
 const termPrompt = el("span", "term-prompt", "$");
 const termInput = el("input", "term-in");
@@ -1102,7 +1102,6 @@ const term = window.ExcodeTerm.create(termOut, { cols: 100, rows: 30 });
 
 let shellId = null;
 let shellCursor = 0;
-let shellTimer = null;
 let shellPending = null;
 let shellFitFrame = 0;
 
@@ -1134,7 +1133,7 @@ async function startShell() {
     shellId = res.id;
     shellCursor = 0;
     apiPost("/api/shell/resize", { id: shellId, cols: term.state.cols, rows: term.state.rows }).catch(() => {});
-    pollShell();
+    readerLoop();
     return shellId;
   })();
   try {
@@ -1144,24 +1143,48 @@ async function startShell() {
   }
 }
 
-async function pollShell() {
-  if (!shellId) return;
-  const id = shellId;
-  try {
-    const res = await apiGet("/api/shell/output", { id, since: shellCursor });
-    if (typeof res.cursor === "number") {
-      if (res.chunk) appendShell(res.chunk);
-      shellCursor = res.cursor;
+/* The server holds a read open until the shell writes, so output arrives with
+   the round trip instead of on a poll tick. Input pauses that read, because the
+   input request itself returns the echo: one round trip per keystroke, and no
+   way for two responses to interleave the same cursor range. */
+let shellAbort = null;
+let readerBusy = null;
+let readerPaused = false;
+
+async function readerLoop() {
+  while (shellId) {
+    if (readerPaused) {
+      await new Promise((r) => setTimeout(r, 8));
+      continue;
     }
-    if (res.alive === false) {
-      appendShell("\n[shell exited]\n");
-      shellId = null;
-      return;
-    }
-  } catch (err) {
-    /* transient network error, keep polling */
+    const id = shellId;
+    const controller = new AbortController();
+    shellAbort = controller;
+    readerBusy = (async () => {
+      try {
+        const res = await apiGet("/api/shell/output", { id, since: shellCursor, wait: 15 }, controller.signal);
+        if (typeof res.cursor === "number") {
+          if (res.chunk) appendShell(res.chunk);
+          shellCursor = res.cursor;
+        }
+        if (res.alive === false) {
+          term.write("\r\n[shell exited]\r\n");
+          shellId = null;
+          return;
+        }
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        await new Promise((r) => setTimeout(r, 220));
+      }
+    })();
+    await readerBusy;
   }
-  shellTimer = setTimeout(pollShell, 240);
+}
+
+async function pauseReader() {
+  readerPaused = true;
+  shellAbort?.abort();
+  if (readerBusy) await readerBusy.catch(() => {});
 }
 
 function appendShell(text) {
@@ -1182,16 +1205,24 @@ function shellRaw(data) {
     const payload = inputBuffer;
     inputBuffer = "";
     inputChain = inputChain.then(() => postInput(payload)).catch(() => {});
-  }, 12);
+  }, 8);
   return inputChain;
 }
 
 async function postInput(data) {
   try {
     await startShell();
-    await apiPost("/api/shell/input", { id: shellId, data });
+    await pauseReader();
+    const res = await apiPost("/api/shell/input", { id: shellId, data, since: shellCursor });
+    if (typeof res.cursor === "number") {
+      if (res.chunk) appendShell(res.chunk);
+      shellCursor = res.cursor;
+    }
+    if (res.alive === false) shellId = null;
   } catch (err) {
     term.write(`\r\n[${err.message}]\r\n`);
+  } finally {
+    readerPaused = false;
   }
 }
 
@@ -1320,7 +1351,7 @@ async function stopShell() {
   if (!shellId) return;
   const id = shellId;
   shellId = null;
-  clearTimeout(shellTimer);
+  shellAbort?.abort();
   try {
     await apiPost("/api/shell/stop", { id });
   } catch (err) {

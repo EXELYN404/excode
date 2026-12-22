@@ -200,6 +200,7 @@ class Shell:
         self.buffer = ""
         self.alive = True
         self.touched = time.time()
+        self.event = threading.Event()
         pid, fd = pty.fork()
         if pid == 0:  # child
             os.chdir(WORKSPACE)
@@ -234,8 +235,10 @@ class Shell:
                 if len(self.buffer) > 400_000:
                     drop = len(self.buffer) - 400_000
                     self.buffer = self.buffer[drop:]
+            self.event.set()
         with self.lock:
             self.alive = False
+        self.event.set()
 
     def write(self, data: str) -> None:
         if self.alive:
@@ -249,6 +252,22 @@ class Shell:
                 since = 0
             return self.buffer[since:], len(self.buffer)
 
+    def wait_since(self, since: int, timeout: float):
+        """Hold the request until the shell writes, so echo needs no polling."""
+        self.touched = time.time()
+        deadline = time.time() + timeout
+        while True:
+            with self.lock:
+                if since < 0 or since > len(self.buffer):
+                    since = 0
+                if len(self.buffer) > since or not self.alive:
+                    return self.buffer[since:], len(self.buffer)
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                return "", since
+            self.event.wait(min(remaining, 0.4))
+            self.event.clear()
+
     def resize(self, cols: int, rows: int) -> None:
         import fcntl
         import struct
@@ -261,6 +280,7 @@ class Shell:
 
     def close(self) -> None:
         self.alive = False
+        self.event.set()
         for action in (lambda: os.kill(self.pid, signal.SIGHUP), lambda: os.close(self.fd)):
             try:
                 action()
@@ -475,7 +495,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not shell:
                     self.send_json({"error": "no session", "alive": False, "chunk": "", "cursor": 0}, 404)
                     return
-                chunk, cursor = shell.read_since(since)
+                wait = min(20.0, max(0.0, float(query.get("wait", ["0"])[0] or 0)))
+                if wait:
+                    chunk, cursor = shell.wait_since(since, wait)
+                else:
+                    chunk, cursor = shell.read_since(since)
                 self.send_json({"chunk": chunk, "cursor": cursor, "alive": shell.alive})
                 return
             self.send_json({"error": "unknown route"}, 404)
@@ -575,6 +599,10 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_json({"error": "no session"}, 404)
                     return
                 shell.write(payload.get("data", ""))
+                if "since" in payload:
+                    chunk, cursor = shell.wait_since(int(payload.get("since", 0) or 0), 0.5)
+                    self.send_json({"chunk": chunk, "cursor": cursor, "alive": shell.alive})
+                    return
                 self.send_json({"ok": True})
                 return
             if route == "/api/shell/resize":

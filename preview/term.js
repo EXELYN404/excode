@@ -111,28 +111,45 @@
       }
     };
 
+    /* Scrolling moves one node, not the grid: the line that leaves the screen
+       keeps its element and its place, so a burst of output only paints the
+       rows that actually changed. */
     const scrollUp = () => {
-      if (s.alt) {
-        const out = s.screen.shift();
+      if (s.top !== 0) {
+        const out = s.screen.splice(s.top, 1)[0];
         if (out.el) out.el.remove();
-        s.screen.push(newLine(s.cols));
+        s.screen.splice(s.bottom, 0, newLine(s.cols));
         rebuild();
         for (const line of s.screen) markDirty(line);
         return;
       }
-      const out = s.screen.splice(s.top, 1)[0];
-      s.screen.splice(s.bottom, 0, newLine(s.cols));
-      if (s.top === 0) pushScrollback(out);
-      rebuild();
-      for (const line of s.screen) markDirty(line);
+      if (s.alt) {
+        const out = s.screen.shift();
+        if (out.el) out.el.remove();
+      } else {
+        pushScrollback(s.screen.shift());
+      }
+      const fresh = newLine(s.cols);
+      s.screen.push(fresh);
+      grid.append(elOf(fresh));
+      markDirty(fresh);
     };
 
     const scrollDown = () => {
-      const out = s.screen.splice(s.bottom, 1)[0];
+      if (s.top !== 0) {
+        const out = s.screen.splice(s.bottom, 1)[0];
+        if (out.el) out.el.remove();
+        s.screen.splice(s.top, 0, newLine(s.cols));
+        rebuild();
+        for (const line of s.screen) markDirty(line);
+        return;
+      }
+      const out = s.screen.pop();
       if (out.el) out.el.remove();
-      s.screen.splice(s.top, 0, newLine(s.cols));
-      rebuild();
-      for (const line of s.screen) markDirty(line);
+      const fresh = newLine(s.cols);
+      s.screen.unshift(fresh);
+      grid.prepend(elOf(fresh));
+      markDirty(fresh);
     };
 
     const newline = () => {
@@ -493,18 +510,27 @@
       line.version = 0;
     };
 
+    let lastCursorRow = -1;
+
     const flush = () => {
       s.frame = 0;
       const following = s.following;
+      const cursorRow = s.cursorVisible ? s.y : -1;
+      if (cursorRow !== lastCursorRow) {
+        const stale = s.screen[lastCursorRow];
+        if (stale) markDirty(stale);
+        lastCursorRow = cursorRow;
+      }
       if (s.dirty.size) {
-        const cursorRow = s.cursorVisible ? s.y : -1;
+        const rows = new Map();
+        for (let i = 0; i < s.screen.length; i += 1) rows.set(s.screen[i], i);
         for (const line of s.dirty) {
-          const row = s.screen.indexOf(line);
+          const row = rows.has(line) ? rows.get(line) : -1;
           buildLine(line, row === cursorRow ? s.x : -1);
         }
         s.dirty.clear();
       }
-      if (following) host.scrollTop = host.scrollHeight;
+      if (following && host.scrollTop !== host.scrollHeight) host.scrollTop = host.scrollHeight;
     };
 
     const schedule = () => {
