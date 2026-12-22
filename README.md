@@ -1,115 +1,257 @@
 <div align="center">
 
-<img src="./assets/excode-logo.png" width="180" alt="EXCODE logo">
+<img src="./assets/excode-logo.png" width="96" alt="EXCODE">
 
 # EXCODE
 
-**An open-source desktop code editor for a focused programming workspace.**
+**A local-first code workspace for Android, built on the Lyn core engine.**
 
-[Download](https://github.com/EXELYN404/excode/releases/latest) ·
-[Issues](https://github.com/EXELYN404/excode/issues)
+[![Core](https://img.shields.io/badge/core-Lyn%200.1-1f6feb?style=flat-square)](./core/lyn)
+[![Platform](https://img.shields.io/badge/platform-Android%208%2B-3ddc84?style=flat-square)](./android)
+[![UI](https://img.shields.io/badge/ui-Jetpack%20Compose-4285f4?style=flat-square)](./android/app/src/main/java/com/exelyn/excode/ui)
+[![Engine](https://img.shields.io/badge/engine-ACP%20stdio-8957e5?style=flat-square)](./core/lyn/src/agent.lyn)
+[![CI](https://img.shields.io/badge/ci-GitHub%20Actions-2088ff?style=flat-square)](./.github/workflows/android.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-6e7681?style=flat-square)](./LICENSE)
+
+[Preview](./preview) · [Architecture](#architecture) · [Build](#build) · [Custom agents](#adding-a-custom-agent) · [Releases](https://github.com/EXELYN404/excode/releases)
 
 </div>
 
 ---
 
-EXCODE brings together a code editor, project workspace, integrated terminal, and tools for working with code in one desktop application.
+EXCODE is a native Android workspace for writing and running code on the device
+itself. The interface is Jetpack Compose, the logic is a Lyn core engine, and the
+terminal is a real PTY into the Exelyn userspace. There is no remote control
+channel, no hosted backend, and no WebView in the runtime path.
 
-## Download
+The editor treats Lyn as a first-class language: `.lyn` files get their own icon,
+token-level highlighting, completion, and structural snippets.
 
-Download the latest Linux x86_64 installers from
-[GitHub Releases](https://github.com/EXELYN404/excode/releases/latest).
+## Contents
 
-- Debian package (`.deb`)
-- AppImage (`.AppImage`)
+- [Architecture](#architecture)
+- [Feature surface](#feature-surface)
+- [Technical specification](#technical-specification)
+- [Repository layout](#repository-layout)
+- [Build](#build)
+- [Adding a custom agent](#adding-a-custom-agent)
+- [Interactive preview](#interactive-preview)
+- [Documentation](#documentation)
 
-## Quick Install — Debian / Ubuntu
+## Architecture
 
-Install the latest EXCODE DEB automatically:
+The UI never calls the operating system directly. Every filesystem, PTY, buffer,
+and agent operation is a frame on a local Unix socket, served by the Lyn core.
 
-```bash
-sudo apt update && sudo apt install -y curl jq && asset="$(curl -fsSL https://api.github.com/repos/EXELYN404/excode/releases/latest | jq -r '.assets[] | select(.name | endswith(".deb")) | .browser_download_url' | head -n1)" && test -n "$asset" && curl -fL "$asset" -o /tmp/excode-latest.deb && sudo apt install -y /tmp/excode-latest.deb
+```mermaid
+flowchart TB
+    subgraph UI["Jetpack Compose UI"]
+        direction LR
+        EX["Explorer"]
+        ED["Editor"]
+        SH["Shell"]
+        AG["Agent"]
+        XK["Extra Keys Bar"]
+    end
+
+    subgraph BRIDGE["CoreBridge"]
+        direction LR
+        REQ["request(id, method, params)"]
+        EVT["event(pty.data · agent.delta · agent.diff)"]
+    end
+
+    subgraph CORE["Lyn core engine · excode-core"]
+        direction TB
+        IPC["ipc — framing, fan-out"]
+        FS["fs — workspace, atomic writes"]
+        BUF["buffer — piece table"]
+        SYN["syntax — tokens, snippets"]
+        PTYM["pty — sessions, resize"]
+        AGM["agent — Acp · Cli · Rest · Socket"]
+    end
+
+    subgraph HOST["Device"]
+        UP["Exelyn userspace · ash · coreutils"]
+        EN["Agent engine · exelyn acp"]
+    end
+
+    UI --> BRIDGE --> IPC
+    IPC --> FS
+    IPC --> BUF
+    IPC --> SYN
+    IPC --> PTYM
+    IPC --> AGM
+    PTYM -->|"master fd"| UP
+    AGM -->|"JSON-RPC 2.0 stdio"| EN
 ```
 
-Launch:
+The agent layer normalises four transports onto one event stream
+(`agent.delta`, `agent.thought`, `agent.tool`, `agent.diff`, `agent.done`), so a
+turn looks the same whether it came from the built-in engine, a CLI binary, an
+OpenAI-compatible endpoint, or a local socket server.
 
-```bash
-excode
+## Feature surface
+
+| Area | What it does |
+| --- | --- |
+| Workspace tabs | Full-height panes for Explorer, Editor, Shell and Agent, switched by tap or swipe; each pane owns the screen while the keyboard is open |
+| Extra keys bar | `Tab` `Ctrl` `Esc` `←` `↑` `↓` `→` plus `{ } ( ) [ ] ; : = " ' / \| ~`, docked above the IME |
+| Editor | Piece-table buffer, Lyn highlighting, completion, snippets, undo, offset-accurate cursor mapping |
+| Lyn language | Extension registration, file icon, keyword/type/operator token classes, module and function snippets |
+| Shell | PTY sessions running `ash`/`mksh`/`dash` inside the Exelyn userspace, with `SIGWINCH` on rotate |
+| Agent | Agent switcher, one-tap presets, streaming transcript, tool calls, diff review with Accept / Reject |
+| Userspace | Package index, installed set, Lyn toolchain status |
+
+## Technical specification
+
+| Property | Value |
+| --- | --- |
+| Application id | `com.exelyn.excode` |
+| Minimum Android | 8.0 (API 26) |
+| Target Android | 15 (API 35) |
+| ABI | `arm64-v8a` |
+| UI toolkit | Jetpack Compose, Material 3 |
+| Core language | Lyn 0.1, ahead-of-time, explicit allocation |
+| UI ↔ core transport | Unix domain socket, one JSON frame per line, 1 MiB cap |
+| Text model | Piece table: original buffer + append log, coalesced on edit |
+| Terminal | `openpty` + `fork` + `execve`, non-blocking master, 16 KiB reads |
+| Agent transports | ACP stdio · CLI NDJSON · REST/SSE · Unix socket |
+| Approval gate | `session/request_permission` → diff sheet → Accept / Reject |
+| Steady-state footprint | ≤ 150 MB total runtime |
+| Release signing | Keystore in Actions secrets, `assembleRelease` in CI |
+
+## Repository layout
+
+```
+excode/
+├── android/                        Android application
+│   ├── app/src/main/java/com/exelyn/excode/
+│   │   ├── MainActivity.kt         edge-to-edge host
+│   │   ├── core/                   CoreBridge, CoreService
+│   │   └── ui/
+│   │       ├── shell/              workspace tabs, extra keys bar, primitives
+│   │       ├── explorer/           lazy directory tree
+│   │       ├── editor/             Lyn syntax, editor pane
+│   │       ├── terminal/           shell pane
+│   │       ├── agent/              agent switcher, presets, diff review
+│   │       ├── distro/             userspace and toolchain manager
+│   │       └── theme/              colour and type tokens
+│   └── app/build.gradle.kts
+├── core/lyn/                       Lyn core engine
+│   ├── src/main.lyn                bootstrap, dispatch table
+│   ├── src/ipc.lyn                 framing, client fan-out
+│   ├── src/fs.lyn                  workspace access, path confinement
+│   ├── src/buffer.lyn              piece-table text buffer
+│   ├── src/syntax.lyn              token index, completion, snippets
+│   ├── src/pty.lyn                 PTY sessions
+│   ├── src/agent.lyn               Acp / Cli / Rest / Socket adapters
+│   ├── src/distro.lyn              userspace package manager
+│   ├── tests/                      engine tests
+│   └── lyn.json                    module manifest
+├── preview/                        interactive UI preview (browser)
+├── docs/                           language reference, screenshots
+└── .github/workflows/android.yml   CI build and signing
 ```
 
-## Step-by-Step Installation
+## Build
 
-### Debian package
-
-1. Download the `.deb` from [Releases](https://github.com/EXELYN404/excode/releases/latest).
-2. Open a terminal in the download folder.
-3. Install:
-
-   ```bash
-   sudo apt install ./ExCode_0.1.4_amd64.deb
-   ```
-
-4. Launch `excode` or use the desktop application menu.
-
-### AppImage
-
-1. Download the `.AppImage` from Releases.
-2. Open a terminal in the download folder.
-3. Run:
-
-   ```bash
-   chmod +x ExCode_0.1.4_amd64.AppImage
-   ./ExCode_0.1.4_amd64.AppImage
-   ```
-
-## Build from Source
-
-Install Debian/Ubuntu dependencies:
+The APK is built by CI, which is also where the release key lives.
 
 ```bash
-sudo apt update
-sudo apt install -y build-essential curl wget file pkg-config libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev git
+gh workflow run android.yml --ref main
+gh run watch
+gh run download --name excode-android-apk
 ```
 
-Install Rust using https://www.rust-lang.org/tools/install
-
-Clone and build:
+A local build needs JDK 17 and the Android SDK with `platforms;android-35` and
+`build-tools;35.0.0`:
 
 ```bash
-git clone https://github.com/EXELYN404/excode.git
-cd excode
-corepack pnpm install
-corepack pnpm tauri dev
+cd android
+gradle assembleRelease     # signed when EXCODE_KEYSTORE is exported
+gradle assembleDebug       # unsigned, installable over adb
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Build installers:
+Signing is read from the environment, so no key material is stored in the
+repository:
+
+| Variable | Purpose |
+| --- | --- |
+| `EXCODE_KEYSTORE` | path to the `.jks` file |
+| `EXCODE_KEYSTORE_PASSWORD` | store password |
+| `EXCODE_KEY_ALIAS` | key alias |
+| `EXCODE_KEY_PASSWORD` | key password |
+
+The core engine is compiled with the Lyn toolchain:
 
 ```bash
-corepack pnpm tauri build --bundles deb,appimage
+lyn build core/lyn --release        # → excode-core (aarch64-linux-android)
+lyn test  core/lyn
 ```
 
-## Features
+## Adding a custom agent
 
-- Desktop code editor
-- Project workspace and file explorer
-- Integrated terminal
-- Editor tabs and split layouts
-- File and language icons
-- Linux desktop integration
+An agent is a JSON descriptor. Open **Configure Agent → Custom Agent**, pick a
+transport, and fill in the fields; the same descriptor can be committed to
+`.excode/agents.json` in a workspace.
+
+| Transport | Use when | Required fields |
+| --- | --- | --- |
+| `acp` | the engine speaks ACP over stdio | `binary`, optional `args` |
+| `cli` | the tool prints NDJSON per line | `binary`, `args` |
+| `rest` | the provider is OpenAI-compatible | `base`, `model`, `key` |
+| `socket` | your own local server | `endpoint` |
+
+```json
+{
+  "agents": [
+    {
+      "id": "local-ollama",
+      "name": "Ollama (local)",
+      "transport": "rest",
+      "base": "http://127.0.0.1:11434/v1",
+      "model": "qwen2.5-coder:7b",
+      "key": "ollama"
+    },
+    {
+      "id": "my-cli",
+      "name": "My CLI agent",
+      "transport": "cli",
+      "binary": "my-agent",
+      "args": ["--json"]
+    }
+  ]
+}
+```
+
+Events expected from a `cli` agent, one JSON object per line:
+
+```json
+{"type":"message","text":"Reading src/main.lyn"}
+{"type":"tool","name":"read_file","args":{"path":"src/main.lyn"}}
+{"type":"diff","path":"src/main.lyn","patch":"@@"}
+```
+
+A `socket` agent receives `{"prompt":"…","cwd":"…"}` on connect and answers with
+the same event objects.
+
+## Interactive preview
+
+`preview/` is the UI prototype used for design review before a build. It runs in
+any browser and mirrors the Compose layout, including onboarding, the one-tap
+agent setup, the editor, the shell, and the diff review.
+
+```bash
+python3 -m http.server 12000 --directory preview
+```
+
+## Documentation
+
+- [`docs/lyn-language.md`](./docs/lyn-language.md) — Lyn language reference
+- [`AGENTS.md`](./AGENTS.md) — repository rules
+- [`RELEASE_NOTES.md`](./RELEASE_NOTES.md) — release history
 
 ## License
 
-See [LICENSE](./LICENSE).
-
-
-## Preview
-
-![Ai-provider-setup.png](./Ai-provider-setup.png)
-
-![Welcome-screen.png](./Welcome-screen.png)
-
-![Workspace.png](./Workspace.png)
-
-![agent ai.png](./agent ai.png)
-
-![settings.png](./settings.png)
+Apache License 2.0. See [`LICENSE`](./LICENSE).
