@@ -155,10 +155,10 @@ svg { display: block; }
 }
 
 .island {
-  position: absolute;
-  left: 50%;
-  top: 7px;
-  transform: translateX(-50%);
+  position: static;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -597,6 +597,101 @@ svg { display: block; }
 }
 
 @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+/* ── Support entry point ───────────────────────────────────────────────────── */
+
+.supportbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  margin-right: 2px;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.supportbtn:hover {
+  color: var(--fg-default);
+  border-color: var(--border-subtle);
+  background: var(--bg-selection);
+}
+
+.supportbtn:active { background: var(--bg-hover); }
+
+.supportbtn span { line-height: 1; }
+
+.titlebar-actions { margin-left: 4px; }
+
+.support-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: #0e0e0e;
+}
+
+.support-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg-default);
+}
+
+.support-card-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.support-card p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--fg-muted);
+}
+
+.support-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.support-primary {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--fg-default);
+  color: #000;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.support-primary:active { background: #d4d4d4; }
+
+.support-link {
+  font-size: 10.5px;
+  color: var(--fg-subtle);
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.sheet-section-label {
+  margin-top: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--fg-subtle);
+}
 
 /* ── AI panel ──────────────────────────────────────────────────────────────── */
 

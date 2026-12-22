@@ -5,11 +5,12 @@ mod buffer
 mod syntax
 mod agent
 mod distro
+mod support
 mod ipc
 
 use core::log
 
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "1.3.0"
 const SOCKET: str = "excode/core.sock"
 
 pub fn main(args: &[str]) -> i32 {
@@ -24,6 +25,20 @@ pub fn main(args: &[str]) -> i32 {
         ipc::serve(conn)
     }
     return 0
+}
+
+// Boot descriptor: the UI reads the engine version and the support channel from
+// here once, instead of embedding either of them in the app.
+fn core_meta(params: ipc::Params) -> ipc::Reply {
+    return ipc::Reply::ok(Map {
+        "version": VERSION,
+        "target": "aarch64-linux-android",
+        "support": Map {
+            "vendor": support::VENDOR,
+            "url": support::URL,
+            "label": support::LABEL,
+        },
+    })
 }
 
 pub fn dispatch(frame: ipc::Frame) -> ipc::Reply {
@@ -43,6 +58,8 @@ pub fn dispatch(frame: ipc::Frame) -> ipc::Reply {
         "agent.list" => agent::list(frame.params),
         "agent.run"  => agent::run(frame.params),
         "agent.approve" => agent::approve(frame.params),
+        "support.info" => support::info(frame.params),
+        "core.meta" => core_meta(frame.params),
         "distro.list" => distro::list(frame.params),
         "distro.install" => distro::install(frame.params),
         _ => ipc::Reply::error("unknown_method"),

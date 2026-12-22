@@ -1,10 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Excode" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#000000</item>
-        <item name="android:statusBarColor">#000000</item>
-        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:windowBackground">@color/excode_surface</item>
+        <item name="android:statusBarColor">@color/excode_surface</item>
+        <item name="android:navigationBarColor">@color/excode_surface</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <!-- Launch surface: the Excode mark on the deep graphite backdrop while the
+         core engine and the userspace finish their handshake. -->
+    <style name="Theme.Excode.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/excode_splash</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_mark</item>
+        <item name="windowSplashScreenAnimationDuration">180</item>
+        <item name="postSplashScreenTheme">@style/Theme.Excode</item>
     </style>
 </resources>
