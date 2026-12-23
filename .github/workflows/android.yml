@@ -50,6 +50,12 @@ jobs:
           echo "EXCODE_KEY_ALIAS=${{ secrets.EXCODE_KEY_ALIAS }}" >> "$GITHUB_ENV"
           echo "EXCODE_KEY_PASSWORD=${{ secrets.EXCODE_KEY_PASSWORD }}" >> "$GITHUB_ENV"
 
+      # The security controls are covered by unit tests and screenshot renders;
+      # a release is only assembled when those pass.
+      - name: Run unit tests
+        working-directory: android
+        run: gradle --no-daemon testDebugUnitTest
+
       - name: Assemble release
         working-directory: android
         run: gradle --no-daemon assembleRelease
