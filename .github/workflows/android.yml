@@ -49,13 +49,21 @@ jobs:
           set -eu
           arch="$PWD/android/app/src/main/jniLibs/arm64-v8a/libexcode_core.so"
           python3 scripts/align-tls.py "$arch" --check
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-user-static
+          emu="$(command -v qemu-aarch64-static || command -v qemu-aarch64 || true)"
+          if [ -z "$emu" ]; then
+            sudo apt-get update -qq
+            for pkg in qemu-user-static qemu-user; do
+              sudo apt-get install -y -qq "$pkg" >/dev/null 2>&1 || true
+              emu="$(command -v qemu-aarch64-static || command -v qemu-aarch64 || true)"
+              [ -n "$emu" ] && break
+            done
+          fi
+          [ -n "$emu" ] || { echo "no AArch64 emulator available on this runner" >&2; exit 1; }
           proxy="$PWD/build/device-proxy"
           mkdir -p "$proxy"
           cp "$arch" "$proxy/libexcode_core.so"
           chmod +x "$proxy/libexcode_core.so"
-          printf '#!/bin/sh\nexec qemu-aarch64-static %s "$@"\n' "$proxy/libexcode_core.so" > "$proxy/run.sh"
+          printf '#!/bin/sh\nexec %s %s "$@"\n' "$emu" "$proxy/libexcode_core.so" > "$proxy/run.sh"
           chmod +x "$proxy/run.sh"
           python3 scripts/engine-smoke.py "$proxy/run.sh"
 
