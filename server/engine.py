@@ -209,3 +209,54 @@ def env() -> dict:
         if key_name and settings["apiKey"]:
             values[key_name] = settings["apiKey"]
     return values
+
+
+def stream_chat(messages: list[dict]):
+    """Yield answer text for one chat turn.
+
+    Ask mode has no tools and no agent loop: the same provider and model answer
+    the question directly, so nothing is read or written on the user's behalf.
+    """
+    settings = current()
+    provider = BY_ID.get(settings["provider"], BY_ID["ollama"])
+    base = settings["base"].rstrip("/")
+    model = settings["model"]
+    if not model:
+        names = models(provider["id"], base, settings["apiKey"])
+        model = names[0] if names else ""
+    if not model:
+        raise ValueError("no model is selected")
+    ollama = provider["models"] == "ollama"
+    url = f"{base}/api/chat" if ollama else (
+        base if base.endswith("/chat/completions") else f"{base}/chat/completions"
+    )
+    body = json.dumps({"model": model, "messages": messages, "stream": True}).encode()
+    request = urllib.request.Request(url, data=body, method="POST")
+    request.add_header("Content-Type", "application/json")
+    if settings["apiKey"]:
+        request.add_header("Authorization", f"Bearer {settings['apiKey']}")
+    with urllib.request.urlopen(request, timeout=180) as upstream:
+        for raw in upstream:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line:
+                continue
+            if ollama:
+                try:
+                    frame = json.loads(line)
+                except ValueError:
+                    continue
+                piece = (frame.get("message") or {}).get("content") or ""
+            else:
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    frame = json.loads(data)
+                except ValueError:
+                    continue
+                choice = (frame.get("choices") or [{}])[0]
+                piece = (choice.get("delta") or {}).get("content") or ""
+            if piece:
+                yield piece

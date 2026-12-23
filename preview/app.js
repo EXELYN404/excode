@@ -1869,6 +1869,118 @@ function explainAgentError(message) {
   return message;
 }
 
+const MODE_KEY = "excode-composer-mode";
+
+function composerMode() {
+  return localStorage.getItem(MODE_KEY) === "ask" ? "ask" : "agent";
+}
+
+function paintMode() {
+  const pill = $("#mode");
+  if (!pill) return;
+  const ask = composerMode() === "ask";
+  pill.replaceChildren(document.createTextNode(`${ask ? "Ask" : "Agent"} `), icon("i-chevron-down", 10));
+  pill.classList.toggle("is-on", ask);
+  pill.title = ask
+    ? "Ask: the model answers from the workspace context and runs no tools"
+    : "Agent: the model can read, run commands and edit files";
+  // Nothing can ask for approval when no tool runs.
+  const approval = $("#approval");
+  if (approval) approval.hidden = ask;
+}
+
+function setMode(mode) {
+  localStorage.setItem(MODE_KEY, mode === "ask" ? "ask" : "agent");
+  paintMode();
+  if (mode === "ask") {
+    toast("Ask mode — answers only, no tools run");
+  }
+}
+
+let askAbort = null;
+
+function askLabel() {
+  const model = window.ExcodeAcp?.model?.() || "";
+  return model ? `Ask · ${model.replace(/:latest$/, "")}` : "Ask";
+}
+
+async function askTurn(text, files) {
+  const body = addMessage(askLabel(), "");
+  body.classList.add("is-streaming");
+  const notes = files.length
+    ? files.map((item) => `${item.name} (${prettySize(item.size)})`).join(", ")
+    : "";
+  const question = notes ? `${text}\n\nAttached: ${notes}` : text;
+  const messages = [
+    {
+      role: "system",
+      content: [
+        "You are the answer pane inside Excode, a code editor running on this device.",
+        "Answer the question using the workspace context below. You have no tools: you cannot run commands, read files or change anything, so never claim you did.",
+        "Be concise and concrete. Use fenced code blocks with a relative path when you show code.",
+        "Workspace context:",
+        workspaceContext(),
+      ].join("\n"),
+    },
+    ...state.history.filter((item) => item.role !== "system").slice(-8),
+    { role: "user", content: question },
+  ];
+  state.history.push({ role: "user", content: question });
+  askAbort = new AbortController();
+  let answer = "";
+  try {
+    const res = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages }),
+      signal: askAbort.signal,
+    });
+    if (!res.ok || !res.body) throw new Error(`ask failed (${res.status})`);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split("\n\n");
+      buffer = frames.pop() || "";
+      for (const frame of frames) {
+        const line = frame.split("\n").find((part) => part.startsWith("data:"));
+        if (!line) continue;
+        const data = line.slice(5).trim();
+        if (!data || data === "[DONE]") continue;
+        let payload;
+        try {
+          payload = JSON.parse(data);
+        } catch (err) {
+          continue;
+        }
+        if (payload.error) throw new Error(explainAgentError(payload.error));
+        if (payload.delta) {
+          answer += payload.delta;
+          body.replaceChildren(window.ExcodeThread ? window.ExcodeThread.render(answer) : document.createTextNode(answer));
+          ThreadScroll.toBottom(false);
+        }
+      }
+    }
+    if (!answer) body.textContent = "The model returned no text.";
+    state.history.push({ role: "assistant", content: answer });
+    recordEvent({ type: "assistant", text: answer });
+    persistSession();
+  } catch (err) {
+    if (err.name === "AbortError") {
+      body.textContent = answer || "Stopped.";
+    } else {
+      body.classList.add("is-notice");
+      body.textContent = err.message;
+    }
+  } finally {
+    body.classList.remove("is-streaming");
+    askAbort = null;
+  }
+}
+
 async function sendMessage() {
   const text = composer.value.trim();
   if (!text) return;
@@ -1879,6 +1991,12 @@ async function sendMessage() {
 
   const files = takeAttachments();
   const support = attachSupport();
+
+  if (composerMode() === "ask") {
+    askTurn(text, files);
+    return;
+  }
+
   const brief = window.ExcodeGit ? window.ExcodeGit.brief() : "";
   const turn = brief ? `${brief}\n\n---\n\n${text}` : text;
 
@@ -1914,6 +2032,10 @@ async function sendMessage() {
 }
 
 $("#send").addEventListener("click", () => {
+  if (askAbort) {
+    askAbort.abort();
+    return;
+  }
   if (window.ExcodeAcp && window.ExcodeAcp.busy()) {
     window.ExcodeAcp.cancel();
     return;
@@ -2106,10 +2228,7 @@ $("#run-agent").addEventListener("click", () => {
 
 $("#approval")?.addEventListener("click", cycleApproval);
 $("#mode").addEventListener("click", () => {
-  const pill = $("#mode");
-  const next = pill.textContent.trim().startsWith("Agent") ? "Ask" : "Agent";
-  pill.replaceChildren(document.createTextNode(`${next} `), icon("i-chevron-down", 10));
-  pill.classList.toggle("is-on", next !== "Agent");
+  setMode(composerMode() === "ask" ? "agent" : "ask");
 });
 
 /* ── Island ────────────────────────────────────────────────────────────────── */
@@ -2182,12 +2301,15 @@ window.ExcodeApproval = {
   cycle: cycleApproval,
 };
 
+paintMode();
+
 window.Excode = {
   termSize: () => ({ cols: term.state.cols, rows: term.state.rows }),
   setPane, openFile, resetThread, renderIsland, saveActive, loadTree, setAgentConfig,
   addMessage, newSession, resumeSession, persistSession, recordEvent, paintHistory,
   syncSessionControls, openDrawer, closeDrawer, paintAttachState, paintGreeting,
   openModelSheet, paintRunSheet, setModelOptions, paintComposerModel, openAgentModels,
+  setMode, paintMode, composerMode,
 };
 
 $("#save-file").addEventListener("click", saveActive);

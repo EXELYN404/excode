@@ -710,6 +710,9 @@ class Handler(BaseHTTPRequestHandler):
                 acp.MANAGER.disconnect()
                 self.send_json({"ok": True})
                 return
+            if route == "/api/ask":
+                self.stream_ask(payload)
+                return
             if route == "/api/agent/chat":
                 self.proxy_chat(payload)
                 return
@@ -884,6 +887,27 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.flush()
             except OSError:
                 pass
+
+    def stream_ask(self, payload: dict) -> None:
+        """Answer one question with the configured model, without tools."""
+        messages = payload.get("messages") or []
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        try:
+            for piece in engine.stream_chat(messages):
+                self.wfile.write(b"data: " + json.dumps({"delta": piece}).encode() + b"\n\n")
+                self.wfile.flush()
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:400]
+            self.wfile.write(b"data: " + json.dumps({"error": f"HTTP {exc.code}: {detail}"}).encode() + b"\n\n")
+        except Exception as exc:  # noqa: BLE001
+            self.wfile.write(b"data: " + json.dumps({"error": str(exc)}).encode() + b"\n\n")
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
 
     def proxy_chat(self, payload: dict) -> None:
         endpoint = (payload.get("endpoint") or "").rstrip("/")
