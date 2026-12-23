@@ -120,6 +120,6 @@ while let Some(chunk) = reader.next() {
   "entry": "src/main.lyn",
   "target": "aarch64-linux-android",
   "allocator": "region",
-  "modules": ["fs", "pty", "buffer", "syntax", "agent", "distro", "ipc"]
+  "modules": ["fs", "pty", "buffer", "syntax", "agent", "distro", "models", "ipc"]
 }
 ```

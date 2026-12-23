@@ -70,11 +70,13 @@ flowchart TB
         SYN["syntax — tokens, snippets"]
         PTYM["pty — sessions, resize"]
         AGM["agent — Acp · Cli · Rest · Socket"]
+        MOD["models — catalog · install · runtime"]
     end
 
     subgraph HOST["Device"]
         UP["Exelyn userspace · ash · coreutils"]
         EN["Agent engine · exelyn acp"]
+        RT["Local runtime · model weights"]
     end
 
     UI --> BRIDGE --> IPC
@@ -85,6 +87,9 @@ flowchart TB
     IPC --> AGM
     PTYM -->|"master fd"| UP
     AGM -->|"JSON-RPC 2.0 stdio"| EN
+    IPC --> MOD
+    MOD -->|"verified weights"| RT
+    AGM -->|"OpenAI chat · loopback"| RT
 ```
 
 The agent layer normalises four transports onto one event stream
@@ -104,6 +109,22 @@ OpenAI-compatible endpoint, or a local socket server.
 | Agent | Agent switcher, one-tap presets, streaming transcript, tool calls, diff review with Accept / Reject |
 | Settings | Eleven pages covering startup, appearance, editor, snippets, shell, agents, prompts, userspace, storage and about; every value persists across restarts |
 | Userspace | Package index, installed set, Lyn toolchain status |
+| On-device models | Qwen3 0.6B and LFM2.5 1.2B Instruct installed from inside the app, verified by SHA-256, loaded on demand and served to the engine over a loopback OpenAI-compatible endpoint |
+
+### On-device models
+
+Weights are fetched from the publisher, checked against a pinned SHA-256, and
+kept in the app's own storage; the app never depends on a second app or a browser
+to install a model. A loaded model becomes a provider the engine already speaks,
+so Agent and Ask turns run against the same local endpoint.
+
+| Model | Params | Context | Q4_K_M | Q8_0 | Licence |
+| --- | --- | --- | --- | --- | --- |
+| `qwen3-0.6b` | 0.6B | 8k | 397 MB | 639 MB | Apache-2.0 |
+| `lfm2.5-1.2b` | 1.2B | 8k | 731 MB | 1.19 GB | LFM Open License v1.0 |
+
+Transfers resume from the byte they stopped at, a paused install keeps its
+partial file, and the runtime maps the weights rather than copying them.
 
 <div align="center">
   <table>
@@ -186,6 +207,7 @@ excode/
 │   ├── src/pty.lyn                 PTY sessions
 │   ├── src/agent.lyn               Acp / Cli / Rest / Socket adapters
 │   ├── src/distro.lyn              userspace package manager
+│   ├── src/models.lyn              on-device catalog, install, runtime
 │   ├── tests/                      engine tests
 │   └── lyn.json                    module manifest
 ├── preview/                        interactive UI preview (browser)

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import atexit
 import json
 import os
 import pty
@@ -35,6 +36,7 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import acp  # noqa: E402  (local module next to this file)
 import engine  # noqa: E402
+import models as local_models  # noqa: E402
 
 PREVIEW_DIR = Path(__file__).resolve().parent.parent / "preview"
 WORKSPACE = Path(os.environ.get("EXCODE_WORKSPACE", "/tmp/excode-workspace")).resolve()
@@ -455,6 +457,9 @@ class Handler(BaseHTTPRequestHandler):
                     acp.load_registry(force=True)
                 self.send_json({"platform": acp.platform_tag(), "agents": acp.catalog()})
                 return
+            if route == "/api/models":
+                self.send_json(local_models.status())
+                return
             if route == "/api/engine":
                 asked = (query.get("provider", [""])[0] or "").strip()
                 self.send_json(engine.probe(asked) if asked else engine.describe())
@@ -634,6 +639,44 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if route == "/api/acp/install":
                 self.send_json({"ok": True, **acp.install(payload.get("id", ""))})
+                return
+            if route == "/api/models/install":
+                self.send_json(local_models.install(payload.get("id", ""), payload.get("quant", "")))
+                return
+            if route == "/api/models/pause":
+                self.send_json(local_models.pause(payload.get("id", ""), payload.get("quant", "")))
+                return
+            if route == "/api/models/cancel":
+                self.send_json(local_models.cancel(payload.get("id", ""), payload.get("quant", "")))
+                return
+            if route == "/api/models/remove":
+                self.send_json(local_models.remove(payload.get("id", ""), payload.get("quant", "")))
+                return
+            if route == "/api/models/stop":
+                live = acp.MANAGER.active()
+                was_live = bool(live and live.agent.get("bundled"))
+                stopped = local_models.stop()
+                if was_live:
+                    agent_id = live.agent.get("id") or "exelyn"
+                    acp.MANAGER.disconnect()
+                    try:
+                        acp.MANAGER.connect(agent_id, WORKSPACE)
+                    except (ValueError, RuntimeError):
+                        pass
+                self.send_json({"ok": True, "status": stopped})
+                return
+            if route == "/api/models/use":
+                live = acp.MANAGER.active()
+                was_live = bool(live and live.agent.get("bundled"))
+                info = local_models.activate(payload.get("id", ""), payload.get("quant", ""))
+                if was_live:
+                    agent_id = live.agent.get("id") or "exelyn"
+                    acp.MANAGER.disconnect()
+                    try:
+                        acp.MANAGER.connect(agent_id, WORKSPACE)
+                    except (ValueError, RuntimeError):
+                        pass
+                self.send_json({"ok": True, **info, "status": local_models.status()})
                 return
             if route == "/api/engine":
                 live = acp.MANAGER.active()
@@ -1056,6 +1099,8 @@ def main(argv: list[str] | None = None) -> None:
     seed_workspace()
     write_shell_rc()
     threading.Thread(target=reap_shells, daemon=True).start()
+    atexit.register(local_models.shutdown)
+    local_models.recover()
     server = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)
     print(f"excode preview on :{args.port} · workspace {WORKSPACE} · ui {PREVIEW_DIR} · shell {SHELL}", flush=True)
     server.serve_forever()

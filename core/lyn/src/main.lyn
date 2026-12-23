@@ -5,6 +5,7 @@ mod buffer
 mod syntax
 mod agent
 mod distro
+mod models
 mod support
 mod ipc
 
@@ -62,6 +63,14 @@ pub fn dispatch(frame: ipc::Frame) -> ipc::Reply {
         "core.meta" => core_meta(frame.params),
         "distro.list" => distro::list(frame.params),
         "distro.install" => distro::install(frame.params),
+        "models.list" => models::list(frame.params),
+        "models.install" => models::install(frame.params),
+        "models.pause" => models::pause(frame.params),
+        "models.cancel" => models::cancel(frame.params),
+        "models.remove" => models::remove(frame.params),
+        "models.start" => models::start(frame.params),
+        "models.stop" => models::stop(frame.params),
+        "models.activate" => models::activate(frame.params),
         _ => ipc::Reply::error("unknown_method"),
     }
 }

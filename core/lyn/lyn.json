@@ -13,6 +13,7 @@
     "agent",
     "distro",
     "support",
-    "ipc"
+    "ipc",
+    "models"
   ]
 }

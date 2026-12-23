@@ -1884,9 +1884,16 @@ function paintMode() {
   pill.title = ask
     ? "Ask: the model answers from the workspace context and runs no tools"
     : "Agent: the model can read, run commands and edit files";
-  // Nothing can ask for approval when no tool runs.
+  /* Nothing can ask for approval while no tool runs, but the control stays in
+   * place so the setting is still visible and adjustable for agent turns. */
   const approval = $("#approval");
-  if (approval) approval.hidden = ask;
+  if (approval) {
+    approval.classList.toggle("is-idle", ask);
+    approval.setAttribute("aria-disabled", ask ? "true" : "false");
+    approval.title = ask
+      ? "Approval mode applies to agent turns; Ask runs no tools"
+      : "Approval mode";
+  }
 }
 
 function setMode(mode) {
@@ -2157,6 +2164,7 @@ function paintModelList() {
 }
 
 function openModelSheet(options, hint) {
+  window.ExcodeLocalModels?.refresh?.();
   modelOptions = options;
   modelPick = window.ExcodeAcp?.isActive()
     ? (id) => window.ExcodeAcp.setModel(id).then((ok) => { if (ok) toast(`Model set to ${id}`); return ok; })
