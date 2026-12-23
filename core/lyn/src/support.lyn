@@ -1,15 +1,17 @@
 // Official support channel. The URL lives in the compiled core so the UI never
-// carries a hard-coded link; `support.info` is the single source for it.
-pub const VENDOR: str = "Exelyn Research"
-pub const URL: str = "https://sociabuzz.com/exelynresearch/tribe"
-pub const LABEL: str = "Support Exelyn Research"
-pub const BLURB: str = "Keep the engine, the userspace and the toolchain moving."
+// carries a hard-coded link; `support_info` is the single source for it.
+import std.json
 
-pub fn info(params: ipc::Params) -> ipc::Reply {
-    return ipc::Reply::ok(Map {
-        "vendor": VENDOR,
-        "url": URL,
-        "label": LABEL,
-        "blurb": BLURB,
-    })
+const SUPPORT_VENDOR: str = "Exelyn Research"
+const SUPPORT_URL: str = "https://sociabuzz.com/exelynresearch/tribe"
+const SUPPORT_LABEL: str = "Support Exelyn Research"
+const SUPPORT_BLURB: str = "Keep the engine, the userspace and the toolchain moving."
+
+fn support_info() -> Json {
+    let info = json.object()
+    json.set(info, "vendor", SUPPORT_VENDOR)
+    json.set(info, "url", SUPPORT_URL)
+    json.set(info, "label", SUPPORT_LABEL)
+    json.set(info, "blurb", SUPPORT_BLURB)
+    return info
 }

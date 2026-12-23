@@ -1,0 +1,79 @@
+import sandbox
+import std.fs
+import std.io
+import std.process
+@cimport("unistd.h")
+
+extern "C" fn symlink(target: cstr, linkpath: cstr) -> int
+extern "C" fn rmdir(path: cstr) -> int
+extern "C" fn unlink(path: cstr) -> int
+
+const TEST_ROOT: str = "/tmp/excode-sandbox-test"
+
+fn prepare() {
+    fs.remove(TEST_ROOT + "/evil")
+    fs.remove(TEST_ROOT + "/notes.txt")
+    fs.mkdir(TEST_ROOT)
+    fs.mkdir(TEST_ROOT + "/.git")
+    fs.mkdir(TEST_ROOT + "/run")
+    process.set_env("EXCODE_WORKSPACE", TEST_ROOT)
+}
+
+fn code_of(r: Result<str>) -> str {
+    match r {
+        ok(_) => { return "ok" }
+        err(message) => { return message }
+    }
+}
+
+test "empty path resolves to the workspace root" {
+    prepare()
+    assert_eq(code_of(resolve("")), "ok")
+}
+
+test "absolute path is refused" {
+    prepare()
+    assert_eq(code_of(resolve("/etc/passwd")), "path_not_relative")
+}
+
+test "climb above the root is refused" {
+    prepare()
+    assert_eq(code_of(resolve("../x")), "path_escape")
+    assert_eq(code_of(resolve("a/../../b")), "path_escape")
+}
+
+test "ordinary relative path resolves inside the root" {
+    prepare()
+    match resolve("notes.txt") {
+        ok(full) => { assert_eq(full, TEST_ROOT + "/notes.txt") }
+        err(message) => { assert_eq(message, "ok") }
+    }
+}
+
+test "control character is refused" {
+    prepare()
+    let bad = "notes\t.txt"
+    assert_eq(code_of(resolve(bad)), "path_forbidden")
+}
+
+test "engine files are not readable through the engine" {
+    prepare()
+    assert_eq(code_of(resolve("core.token")), "path_forbidden")
+    assert_eq(code_of(resolve("run/core.sock")), "path_forbidden")
+}
+
+test "write denial covers git hooks" {
+    prepare()
+    assert_eq(code_of(resolve_write(".git/config")), "path_forbidden")
+    assert_eq(code_of(resolve_write(".git/hooks/pre-commit")), "path_forbidden")
+    assert_eq(code_of(resolve_write("src/main.lyn")), "ok")
+}
+
+test "symlink leaving the workspace is refused" {
+    prepare()
+    fs.write("/tmp/excode-outside.txt", "outside")
+    let rc = symlink("/tmp", TEST_ROOT + "/evil")
+    if rc == 0 {
+        assert_eq(code_of(resolve("evil/passwd")), "path_symlink")
+    }
+}
