@@ -6,7 +6,7 @@
 
 **A local-first code workspace for Android, built on the Lyn core engine.**
 
-[![Version](https://img.shields.io/badge/version-1.1.2-ededed?style=flat-square)](./RELEASE_NOTES.md)
+[![Version](https://img.shields.io/badge/version-1.3.3-ededed?style=flat-square)](./RELEASE_NOTES.md)
 [![Core](https://img.shields.io/badge/core-Lyn%201.3-1f6feb?style=flat-square)](./core/lyn)
 [![Platform](https://img.shields.io/badge/platform-Android%208%2B-3ddc84?style=flat-square)](./android)
 [![UI](https://img.shields.io/badge/ui-Jetpack%20Compose-4285f4?style=flat-square)](./android/app/src/main/java/com/exelyn/excode/ui)
@@ -106,7 +106,9 @@ OpenAI-compatible endpoint, or a local socket server.
 | Editor | Piece-table buffer, Lyn highlighting, completion, snippets, undo, offset-accurate cursor mapping |
 | Lyn language | Extension registration, file icon, keyword/type/operator token classes, module and function snippets |
 | Shell | PTY sessions running `ash`/`mksh`/`dash` inside the Exelyn userspace, with `SIGWINCH` on rotate |
-| Agent | Agent switcher, one-tap presets, streaming transcript, tool calls, diff review with Accept / Reject |
+| Agent | Agent switcher over the ACP catalogue and OpenAI-compatible providers, vendor artwork, streaming transcript, tool calls, diff review with Accept / Reject |
+| Agent setup | One flow per agent: install, vendor sign-in in the browser with automatic return, API key, model choice, then connect |
+| Transcript | Markdown with inline code, fenced blocks carried by language and file header, token-level colouring, copy to clipboard |
 | Settings | Eleven pages covering startup, appearance, editor, snippets, shell, agents, prompts, userspace, storage and about; every value persists across restarts |
 | Userspace | Package index, installed set, Lyn toolchain status |
 | On-device models | Qwen3 0.6B and LFM2.5 1.2B Instruct installed from inside the app, verified by SHA-256, loaded on demand and served to the engine over a loopback OpenAI-compatible endpoint |

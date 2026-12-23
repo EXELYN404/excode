@@ -1,3 +1,40 @@
+# EXCODE v1.3.3 — Android
+
+The agent surface is now one flow for every agent, and the transcript renders
+code the way the editor does.
+
+## Package
+- `excode-1.3.3-arm64-v8a.apk`, signed with the Exelyn Research release key
+- Application id `com.exelyn.excode`, minimum Android 8.0 (API 26), target API 35
+- versionCode 9
+
+## Agents
+- The ACP catalogue carries 46 agents with vendor artwork; 44 run on device. Each
+  row shows the vendor mark at its own plate or ink colour.
+- One setup sheet replaces the per-agent forms. It reads the agent's auth kind and
+  shows only the steps that apply: install, sign in, API key, model.
+- Sign in opens the vendor's own page in a browser tab. The sheet watches
+  `<root>/.excode/agents/<id>/auth.json` and connects itself the moment the vendor
+  returns, with no second confirmation.
+- Providers keep their key step and their model list; a local endpoint such as
+  Ollama skips credentials entirely.
+- The bundled engine skips straight to model choice.
+
+## Interface
+- Transcript turns render Markdown: inline code, fenced blocks with a language and
+  file header, Lyn token colouring, and copy to clipboard, in Home and the Agent
+  pane alike.
+- The Home thread drops the bubble frame for the label-and-body layout the
+  reference uses.
+- The model sheet lists the five on-device builds with their quantisations and
+  hides provider ids that the local catalogue already covers.
+
+## Validation
+- 85 unit tests pass; the UI gallery carries 33 renders, including the setup flow
+  for a hosted agent, a provider, and the bundled engine.
+
+---
+
 # EXCODE v1.3.1 — Android
 
 The Exelyn Shell now runs in the engine. The terminal panel is a real pty served
