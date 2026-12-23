@@ -30,6 +30,23 @@ jobs:
       - name: Test
         run: npm test
 
+  engine:
+    name: Engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The published Lyn toolchain compiles the engine, so this job runs the
+      # real compiler, the engine tests, and the channel smoke test instead of
+      # a static approximation. The script pins the toolchain version and
+      # verifies the archive checksum before it is used.
+      - name: Verify, test and smoke-run the engine
+        run: scripts/build-engine.sh host
+
   rust:
     name: Rust
     runs-on: ubuntu-latest

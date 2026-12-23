@@ -56,8 +56,13 @@ copy, code comments, and documentation:
 
 ## 5. Validation Gates
 
-- UI work is validated in the browser preview (`preview/`) before any Android
-  build.
+- UI work is validated only by rendering the Compose screens
+  (`android/app/src/test/.../ScreenShots.kt` + `scripts/build-gallery.py`,
+  documented in `docs/ui-validation.md`). `design/web-mock/` is a reference, never
+  a review surface: an HTML/CSS re-implementation of an app screen drifts by
+  construction and is rejected in review.
+- UI work is validated before any Android build, on the gallery renders, and the
+  gate is recorded as above.
 - Do not start packaging, signing, or publishing without explicit written
   approval from the maintainer.
 - Each gate is recorded in the pull request or commit that closes it.
@@ -80,3 +85,42 @@ copy, code comments, and documentation:
 - A release updates `README.md` in the same change: version, install commands,
   feature surface.
 - Keep two releases active: the current one and its immediate predecessor.
+
+## 9. Security invariants
+
+These hold for every change. [`docs/security-model.md`](docs/security-model.md)
+explains the reasoning and the code that implements each one.
+
+- The Core Engine derives its root from the install location. No request may
+  supply, widen or override the workspace scope.
+- Every path that crosses the IPC boundary is resolved by `sandbox` in the engine
+  and by `WorkspaceGuard` in the UI. Absolute paths, `..` segments, control
+  characters and symbolic links are refused.
+- Writes to `.git/hooks`, `.git/config`, `.git/modules` and the engine runtime
+  directory are always refused.
+- The terminal starts only a shell from the fixed list, only with a workspace
+  working directory and only with the restricted environment.
+- The local channel requires an owner-only socket, a matching peer uid and the
+  per-run token. New methods go through `dispatch`; no side channel is added.
+- An agent is never granted filesystem or terminal capability. A write reaches
+  the workspace only through the review gate, after the target is re-validated.
+- Every agent transport runs under a turn budget and none of them retries
+  automatically.
+- Credentials are stored in the Keystore envelope, attached only to endpoints
+  allowed by `AgentEndpointPolicy`, and scrubbed by the redactor before they
+  reach a log, a transcript or the interface.
+- Agent endpoints are validated when the user saves them (`AgentConfigStore`),
+  not when a key is attached: `https://` or loopback `http://` for REST, app
+  storage for a socket, a relative path inside app storage for a CLI binary.
+- Workspace content that reaches an agent is fenced with a per-turn nonce, so a
+  file cannot close the fence early by containing the marker.
+- New tests for a security control are part of the change that adds the control;
+  `android/app/src/test/java/com/exelyn/excode/core` holds the current set.
+- The engine runs on the host and, before a release, on the device architecture
+  under `qemu-aarch64-static`; both run `scripts/engine-smoke.py`. The TLS
+  alignment check (`scripts/align-tls.py <so> --check`) is part of the pipeline,
+  because bionic rejects a static executable without it.
+- Engine changes only pass review with `scripts/build-engine.sh host` reporting
+  no problems: it verifies every module with the pinned Lyn toolchain, runs the
+  engine tests, and drives the channel smoke test. CI runs it on every pull
+  request.

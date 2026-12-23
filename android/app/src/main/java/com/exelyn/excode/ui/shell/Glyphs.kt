@@ -30,6 +30,16 @@ fun Glyph(kind: GlyphKind, color: Color = Excode.muted, size: Int = 18) {
                     drawCircle(color, radius = w * 0.09f, center = p(knob, y))
                 }
             }
+            GlyphKind.Eye -> {
+                val lens = Path().apply {
+                    moveTo(w * 0.08f, h * 0.50f)
+                    quadraticBezierTo(w * 0.50f, h * 0.16f, w * 0.92f, h * 0.50f)
+                    quadraticBezierTo(w * 0.50f, h * 0.84f, w * 0.08f, h * 0.50f)
+                    close()
+                }
+                drawPath(lens, color, style = stroke)
+                drawCircle(color, radius = w * 0.11f, center = p(0.50f, 0.50f))
+            }
             GlyphKind.Palette -> {
                 drawCircle(color, radius = w * 0.36f, center = p(0.50f, 0.50f), style = stroke)
                 drawCircle(color, radius = w * 0.07f, center = p(0.40f, 0.40f))
@@ -122,6 +132,18 @@ fun Glyph(kind: GlyphKind, color: Color = Excode.muted, size: Int = 18) {
                 drawLine(color, p(0.50f, 0.62f), p(0.32f, 0.44f), stroke.width, StrokeCap.Round)
                 drawLine(color, p(0.50f, 0.62f), p(0.68f, 0.44f), stroke.width, StrokeCap.Round)
                 drawLine(color, p(0.20f, 0.80f), p(0.80f, 0.80f), stroke.width, StrokeCap.Round)
+            }
+            GlyphKind.Shield -> {
+                val path = Path().apply {
+                    moveTo(w * 0.50f, h * 0.12f)
+                    lineTo(w * 0.84f, h * 0.26f)
+                    lineTo(w * 0.84f, h * 0.50f)
+                    quadraticBezierTo(w * 0.82f, h * 0.78f, w * 0.50f, h * 0.90f)
+                    quadraticBezierTo(w * 0.18f, h * 0.78f, w * 0.16f, h * 0.50f)
+                    lineTo(w * 0.16f, h * 0.26f)
+                    close()
+                }
+                drawPath(path, color, style = stroke)
             }
             GlyphKind.Folder -> {
                 val path = Path().apply {
@@ -229,4 +251,5 @@ fun Glyph(kind: GlyphKind, color: Color = Excode.muted, size: Int = 18) {
 enum class GlyphKind {
     Folder, File, Terminal, Agent, Package, Play, Check, Close, Chevron, Search, Heart,
     Sliders, Palette, Code, Sparkle, Globe, Chip, Info, Comment, ArrowLeft, Rotate, Download,
+    Shield, Eye,
 }

@@ -6,7 +6,7 @@
 
 **A local-first code workspace for Android, built on the Lyn core engine.**
 
-[![Version](https://img.shields.io/badge/version-1.1.0-ededed?style=flat-square)](./RELEASE_NOTES.md)
+[![Version](https://img.shields.io/badge/version-1.3.3-ededed?style=flat-square)](./RELEASE_NOTES.md)
 [![Core](https://img.shields.io/badge/core-Lyn%201.3-1f6feb?style=flat-square)](./core/lyn)
 [![Platform](https://img.shields.io/badge/platform-Android%208%2B-3ddc84?style=flat-square)](./android)
 [![UI](https://img.shields.io/badge/ui-Jetpack%20Compose-4285f4?style=flat-square)](./android/app/src/main/java/com/exelyn/excode/ui)
@@ -14,7 +14,7 @@
 [![CI](https://img.shields.io/badge/ci-GitHub%20Actions-2088ff?style=flat-square)](./.github/workflows/android.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-6e7681?style=flat-square)](./LICENSE)
 
-[Preview](./preview) · [Architecture](#architecture) · [Build](#build) · [Custom agents](#adding-a-custom-agent) · [Releases](https://github.com/EXELYN404/excode/releases)
+[UI gallery](docs/ui-validation.md) · [Architecture](#architecture) · [Install](#install) · [Build](#build) · [Custom agents](#adding-a-custom-agent) · [Releases](https://github.com/EXELYN404/excode/releases)
 
 </div>
 
@@ -37,7 +37,7 @@ token-level highlighting, completion, and structural snippets.
 - [Repository layout](#repository-layout)
 - [Build](#build)
 - [Adding a custom agent](#adding-a-custom-agent)
-- [Interactive preview](#interactive-preview)
+- [UI gallery](#ui-gallery)
 - [Documentation](#documentation)
 
 ## Architecture
@@ -70,11 +70,13 @@ flowchart TB
         SYN["syntax — tokens, snippets"]
         PTYM["pty — sessions, resize"]
         AGM["agent — Acp · Cli · Rest · Socket"]
+        MOD["models — catalog · install · runtime"]
     end
 
     subgraph HOST["Device"]
         UP["Exelyn userspace · ash · coreutils"]
         EN["Agent engine · exelyn acp"]
+        RT["Local runtime · model weights"]
     end
 
     UI --> BRIDGE --> IPC
@@ -85,6 +87,9 @@ flowchart TB
     IPC --> AGM
     PTYM -->|"master fd"| UP
     AGM -->|"JSON-RPC 2.0 stdio"| EN
+    IPC --> MOD
+    MOD -->|"verified weights"| RT
+    AGM -->|"OpenAI chat · loopback"| RT
 ```
 
 The agent layer normalises four transports onto one event stream
@@ -101,9 +106,27 @@ OpenAI-compatible endpoint, or a local socket server.
 | Editor | Piece-table buffer, Lyn highlighting, completion, snippets, undo, offset-accurate cursor mapping |
 | Lyn language | Extension registration, file icon, keyword/type/operator token classes, module and function snippets |
 | Shell | PTY sessions running `ash`/`mksh`/`dash` inside the Exelyn userspace, with `SIGWINCH` on rotate |
-| Agent | Agent switcher, one-tap presets, streaming transcript, tool calls, diff review with Accept / Reject |
+| Agent | Agent switcher over the ACP catalogue and OpenAI-compatible providers, vendor artwork, streaming transcript, tool calls, diff review with Accept / Reject |
+| Agent setup | One flow per agent: install, vendor sign-in in the browser with automatic return, API key, model choice, then connect |
+| Transcript | Markdown with inline code, fenced blocks carried by language and file header, token-level colouring, copy to clipboard |
 | Settings | Eleven pages covering startup, appearance, editor, snippets, shell, agents, prompts, userspace, storage and about; every value persists across restarts |
 | Userspace | Package index, installed set, Lyn toolchain status |
+| On-device models | Qwen3 0.6B and LFM2.5 1.2B Instruct installed from inside the app, verified by SHA-256, loaded on demand and served to the engine over a loopback OpenAI-compatible endpoint |
+
+### On-device models
+
+Weights are fetched from the publisher, checked against a pinned SHA-256, and
+kept in the app's own storage; the app never depends on a second app or a browser
+to install a model. A loaded model becomes a provider the engine already speaks,
+so Agent and Ask turns run against the same local endpoint.
+
+| Model | Params | Context | Q4_K_M | Q8_0 | Licence |
+| --- | --- | --- | --- | --- | --- |
+| `qwen3-0.6b` | 0.6B | 8k | 397 MB | 639 MB | Apache-2.0 |
+| `lfm2.5-1.2b` | 1.2B | 8k | 731 MB | 1.19 GB | LFM Open License v1.0 |
+
+Transfers resume from the byte they stopped at, a paused install keeps its
+partial file, and the runtime maps the weights rather than copying them.
 
 <div align="center">
   <table>
@@ -137,10 +160,9 @@ page can be left mid-scroll and nothing is lost.
 | Storage | Workspace location, project data, engine size, cache clear, workspace export |
 | About | Version, engine, backend model, documentation, release notes, support channel |
 
-The same surface exists in three places and stays in step: `preview/settings.js`
-for design review, `android/.../ui/settings/SettingsSurface.kt` for the app, and
-the desktop panel in `src/components/settings/` for parity checks. Preview deep
-links open a page directly: `#settings/agent`, `#settings/shell`, and so on.
+The Android page is `android/.../ui/settings/SettingsSurface.kt`. Settings are
+reviewed through the UI gallery like every other screen: see
+[docs/ui-validation.md](docs/ui-validation.md).
 
 ## Technical specification
 
@@ -178,19 +200,29 @@ excode/
 │   │       └── theme/              colour and type tokens
 │   └── app/build.gradle.kts
 ├── core/lyn/                       Lyn core engine
-│   ├── src/main.lyn                bootstrap, dispatch table
-│   ├── src/ipc.lyn                 framing, client fan-out
-│   ├── src/fs.lyn                  workspace access, path confinement
-│   ├── src/buffer.lyn              piece-table text buffer
-│   ├── src/syntax.lyn              token index, completion, snippets
-│   ├── src/pty.lyn                 PTY sessions
-│   ├── src/agent.lyn               Acp / Cli / Rest / Socket adapters
-│   ├── src/distro.lyn              userspace package manager
-│   ├── tests/                      engine tests
+│   ├── src/main.lyn                process entry point
+│   ├── src/ipc.lyn                 channel, handshake, dispatch, event loop
+│   ├── src/pty.lyn                 terminal session, window size, visible text
+│   ├── src/ffi.lyn                 kernel entry points used by the engine
+│   ├── src/sandbox.lyn             path confinement, symlink and control-byte refusal
+│   ├── src/secrets.lyn             credential redaction
+│   ├── src/support.lyn             support channel descriptor
+│   ├── src/*_test.lyn              engine tests, run beside the modules
+│   ├── c/excode_core.h             transport shim: sockets, peer credentials, framing
 │   └── lyn.json                    module manifest
-├── preview/                        interactive UI preview (browser)
+├── design/web-mock/                browser client from the design phase (reference)
+├── scripts/build-gallery.py        renders the UI gallery from the app's composables
 ├── docs/                           banner, showcase art, language reference
 └── .github/workflows/android.yml   CI build and signing
+```
+
+## Install
+
+The signed package is published on the [releases page](https://github.com/EXELYN404/excode/releases):
+
+```bash
+curl -LO https://github.com/EXELYN404/excode/releases/download/v1.3.1-android/excode-1.3.1-arm64-v8a.apk
+adb install -r excode-1.3.1-arm64-v8a.apk
 ```
 
 ## Build
@@ -202,6 +234,19 @@ gh workflow run android.yml --ref main
 gh run watch
 gh run download --name excode-android-apk
 ```
+
+A tag that ends in `-android` builds the package, attaches it to that release
+and leaves the desktop workflow untouched:
+
+```bash
+git tag v1.3.1-android && git push origin v1.3.1-android
+```
+
+Before publishing, the workflow inspects the package: development sources
+(`design/`, `server/`, `core/`) and development markers must not appear inside the
+APK, and the step fails when either is found. It also publishes the UI gallery
+(`excode-ui-gallery`) built from the same commit, so a release can be reviewed
+screen by screen without a device.
 
 A local build needs JDK 17 and the Android SDK with `platforms;android-35` and
 `build-tools;35.0.0`:
@@ -223,11 +268,46 @@ repository:
 | `EXCODE_KEY_ALIAS` | key alias |
 | `EXCODE_KEY_PASSWORD` | key password |
 
-The core engine is compiled with the Lyn toolchain:
+The core engine is compiled with the Lyn toolchain. `scripts/build-engine.sh`
+pins the toolchain version, verifies the download against the published
+checksum, verifies and tests every module, runs the engine on the host against
+its real channel, then cross-compiles the static AArch64 binary into
+`android/app/src/main/jniLibs/arm64-v8a/libexcode_core.so`:
 
 ```bash
-lyn build core/lyn --release        # → excode-core (aarch64-linux-android)
-lyn test  core/lyn
+scripts/build-engine.sh             # full pipeline, needs an Android NDK
+scripts/build-engine.sh host        # toolchain, tests and host smoke run
+```
+
+Lyn has no Android target of its own, so the release path is
+`lyn build --emit-c` followed by the NDK clang driver with `-static`. The
+result is a static PIE: no `NEEDED` entries and no interpreter, which is what
+Android requires before it will execute a file from `nativeLibraryDir`.
+
+Bionic additionally refuses to map an executable whose TLS segment is
+under-aligned (64 bytes on AArch64). `lld` derives that header from the widest
+thread-local object in the image, which is one word, so the pipeline raises it
+after the link and asserts the result:
+
+```bash
+scripts/align-tls.py android/app/src/main/jniLibs/arm64-v8a/libexcode_core.so
+scripts/align-tls.py android/app/src/main/jniLibs/arm64-v8a/libexcode_core.so --check
+```
+
+Before a release, the same smoke suite runs against the device architecture
+under user-mode emulation, so a binary that bionic would reject fails CI rather
+than a phone:
+
+```bash
+sudo apt-get install -y qemu-user-static
+printf '#!/bin/sh\nexec qemu-aarch64-static %s "$@"\n' \
+  "$PWD/android/app/src/main/jniLibs/arm64-v8a/libexcode_core.so" > run-arm.sh
+chmod +x run-arm.sh && python3 scripts/engine-smoke.py ./run-arm.sh
+```
+
+```bash
+python3 scripts/engine-smoke.py build/excode-core   # channel contract
+python3 scripts/verify_models.py                   # pinned model digests
 ```
 
 ## Adding a custom agent
@@ -276,19 +356,49 @@ Events expected from a `cli` agent, one JSON object per line:
 A `socket` agent receives `{"prompt":"…","cwd":"…"}` on connect and answers with
 the same event objects.
 
-## Interactive preview
+## UI gallery
 
-`preview/` is the UI prototype used for design review before a build. It runs in
-any browser and mirrors the Compose layout, including onboarding, the one-tap
-agent setup, the editor, the shell, and the diff review.
+The Android UI has one implementation: the Compose screens under
+`android/app/src/main/java/com/exelyn/excode/ui/`. Review runs on renders of those
+composables, never on a drawing of them, so an approved screen is the screen that
+ships. See [docs/ui-validation.md](docs/ui-validation.md) for the contract.
 
 ```bash
-python3 -m http.server 12000 --directory preview
+cd android && gradle testDebugUnitTest --tests com.exelyn.excode.ScreenShots
+cd .. && python3 scripts/build-gallery.py
+python3 -m http.server 12000 --directory build/gallery
 ```
+
+Each render is produced at 412 × 915 dp, xhdpi, and the gallery records the app
+version, the commit and a sha256 per screen. The renderer is the app's own
+compose tree, so the gallery cannot disagree with the APK.
+
+## Security
+
+The editor, the terminal and every agent run inside the storage of one
+application, so the boundaries are enforced in code and described explicitly.
+
+- Workspace confinement: absolute paths, `..` segments and symbolic links are
+  refused; `.git/hooks`, `.git/config` and the engine runtime are not writable
+  through the file API.
+- Terminal confinement: a fixed shell list, a workspace working directory and a
+  cleared, deterministic environment.
+- Channel authentication: an owner-only socket, a peer-uid check and a per-run
+  capability token, with a request rate limit.
+- Agent mediation: no filesystem or terminal capability is delegated to an
+  agent, patches are reviewed before they apply, and patch targets are confined.
+- Turn budgets: bounded wall clock, events, bytes and tool calls, with no
+  automatic retry.
+- Credentials: Keystore-enveloped at rest, transport-policy gated in flight, and
+  scrubbed from every string that leaves the engine.
+
+[`docs/security-model.md`](./docs/security-model.md) maps each threat to the code
+that handles it. [`SECURITY.md`](./SECURITY.md) describes reporting.
 
 ## Documentation
 
 - [`docs/lyn-language.md`](./docs/lyn-language.md) — Lyn language reference
+- [`docs/security-model.md`](./docs/security-model.md) — threat model and controls
 - [`AGENTS.md`](./AGENTS.md) — repository rules
 - [`RELEASE_NOTES.md`](./RELEASE_NOTES.md) — release history
 

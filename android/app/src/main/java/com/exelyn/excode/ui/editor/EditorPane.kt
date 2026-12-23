@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -36,11 +37,13 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.exelyn.excode.core.CoreBridge
+import androidx.compose.ui.unit.sp
+import com.exelyn.excode.ui.explorer.FileTypeIcon
 import com.exelyn.excode.ui.shell.Hairline
 import com.exelyn.excode.ui.shell.KeyToken
 import com.exelyn.excode.ui.shell.LocalKeySink
 import com.exelyn.excode.ui.shell.SpecialKey
+import com.exelyn.excode.ui.ux.Glyph
 import com.exelyn.excode.ui.theme.Excode
 import com.exelyn.excode.ui.theme.ExcodeMetrics
 import com.exelyn.excode.ui.theme.ExcodeType
@@ -64,12 +67,15 @@ private val starter = """
 """.trimIndent()
 
 @Composable
-fun EditorPane(core: CoreBridge, onKeySink: ((KeyToken) -> Unit) -> Unit) {
+fun EditorPane(
+    onKeySink: ((KeyToken) -> Unit) -> Unit,
+    completionsPinned: Boolean = false,
+) {
     val docs = remember {
         mutableStateOf(
             listOf(
                 Doc("src/main.lyn", TextFieldValue(starter, TextRange(0))),
-                Doc("src/pty.lyn", TextFieldValue("// PTY bridge\nmod pty\n", TextRange(0))),
+                Doc("src/sandbox.lyn", TextFieldValue("// Path confinement\nimport std.fs\n", TextRange(0))),
                 Doc("lyn.json", TextFieldValue("{\n  \"name\": \"excode-core\"\n}\n", TextRange(0))),
             )
         )
@@ -77,6 +83,17 @@ fun EditorPane(core: CoreBridge, onKeySink: ((KeyToken) -> Unit) -> Unit) {
     var active by remember { mutableStateOf(0) }
     val focus = remember { FocusRequester() }
     var completions by remember { mutableStateOf(LynCompletions.snippets.take(0)) }
+
+    if (docs.value.isEmpty()) {
+        Box(Modifier.fillMaxSize().background(Excode.editor)) {
+            Text(
+                "Select a file in the explorer.",
+                style = ExcodeType.code.copy(fontSize = 12.sp, color = Excode.subtle),
+                modifier = Modifier.padding(start = 16.dp, top = 14.dp),
+            )
+        }
+        return
+    }
 
     val doc = docs.value[active]
 
@@ -118,12 +135,17 @@ fun EditorPane(core: CoreBridge, onKeySink: ((KeyToken) -> Unit) -> Unit) {
 
     LaunchedEffect(Unit) { onKeySink(sink) }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(Excode.editor)) {
         FileStrip(
             docs = docs.value.map { it.path },
             active = active,
             dirty = docs.value.map { it.dirty },
             onSelect = { active = it },
+            onClose = { index ->
+                docs.value = docs.value.toMutableList().also { it.removeAt(index) }
+                active = active.coerceAtMost(docs.value.lastIndex.coerceAtLeast(0))
+            },
         )
         Row(Modifier.weight(1f).fillMaxWidth()) {
             val lines = doc.text.text.count { it == '\n' } + 1
@@ -158,89 +180,85 @@ fun EditorPane(core: CoreBridge, onKeySink: ((KeyToken) -> Unit) -> Unit) {
             )
         }
 
-        if (completions.isNotEmpty()) {
-            Hairline(Excode.line)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                completions.forEach { item ->
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Excode.hover)
-                            .border(1.dp, Excode.line, RoundedCornerShape(6.dp))
-                            .clickable {
-                                insert(item.insert)
-                                completions = emptyList()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(item.label, style = ExcodeType.codeSmall.copy(color = LynSyntax.colorOf(item.kind)))
-                        Text(
-                            "  ${item.detail}",
-                            style = ExcodeType.caption.copy(color = Excode.subtle),
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
+    }
 
-        Hairline(Excode.line)
-        Row(
-            Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Lyn", style = ExcodeType.caption.copy(color = Excode.purple))
-            Text("UTF-8", style = ExcodeType.caption.copy(color = Excode.subtle))
-            Text("LF", style = ExcodeType.caption.copy(color = Excode.subtle))
-            Box(Modifier.weight(1f))
-            Text(
-                "Ln ${doc.text.text.take(doc.text.selection.min).count { it == '\n' } + 1}",
-                style = ExcodeType.caption.copy(color = Excode.subtle),
-            )
-        }
+    val shown = if (completionsPinned && completions.isEmpty()) LynCompletions.snippets.take(6) else completions
+    CompletionCard(
+        items = shown,
+        selected = if (completionsPinned) 0 else -1,
+        onPick = {
+            insert(it.insert)
+            completions = emptyList()
+        },
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .padding(start = 58.dp, bottom = 8.dp),
+    )
     }
 }
 
 @Composable
-private fun FileStrip(docs: List<String>, active: Int, dirty: List<Boolean>, onSelect: (Int) -> Unit) {
+private fun FileStrip(docs: List<String>, active: Int, dirty: List<Boolean>, onSelect: (Int) -> Unit, onClose: (Int) -> Unit) {
     Column {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
+            Modifier.fillMaxWidth().height(35.dp).horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             docs.forEachIndexed { index, path ->
                 val selected = index == active
-                Row(
+                Column(
                     Modifier
-                        .height(38.dp)
+                        .height(35.dp)
                         .background(if (selected) Excode.editor else Excode.base)
-                        .clickable { onSelect(index) }
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .clickable { onSelect(index) },
                 ) {
-                    LynFileMark(selected)
-                    Text(
-                        path.substringAfterLast('/'),
-                        style = ExcodeType.caption.copy(color = if (selected) Excode.fg else Excode.subtle),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(if (selected) Excode.blue else Color.Transparent),
                     )
-                    if (dirty[index]) {
-                        Box(Modifier.width(5.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Excode.yellow))
+                    Row(
+                        Modifier
+                            .height(33.dp)
+                            .padding(start = 12.dp, end = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FileTypeIcon(
+                            name = path.substringAfterLast('/'),
+                            dir = false,
+                            expanded = false,
+                            modifier = Modifier.width(13.dp).height(13.dp),
+                        )
+                        Text(
+                            path.substringAfterLast('/'),
+                            style = ExcodeType.body.copy(fontSize = 12.sp, lineHeight = 15.sp).copy(
+                                color = if (selected) Excode.fg else Excode.muted,
+                                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 130.dp),
+                        )
+                        if (dirty[index]) {
+                            Box(Modifier.width(8.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Excode.muted))
+                        }
+                        if (selected) {
+                            Box(
+                                Modifier
+                                    .width(16.dp)
+                                    .height(16.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable { onClose(index) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Glyph("x", Excode.muted, 12)
+                            }
+                        }
                     }
                 }
-                if (selected) {
-                    Box(Modifier.width(1.dp).height(38.dp).background(Excode.purple))
-                }
+                Box(Modifier.width(1.dp).height(35.dp).background(Excode.line))
             }
         }
         Hairline(Excode.line)

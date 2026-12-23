@@ -1,100 +1,440 @@
-// Local socket transport between the Kotlin UI and the Core Engine.
-// Framing: one JSON object per line, UTF-8, 1 MiB per frame.
-use core::json
-use core::mem::Vec
-use core::net
+// Channel framing and dispatch for the core engine.
+//
+// One unix socket, newline-delimited JSON, replies matched by frame id. The
+// kernel-reported peer uid must equal ours, and the first frame carries a token
+// that only this uid can read, so a foreign process cannot drive the engine.
+//
+// A connection may also own one terminal session. The loop polls the socket and
+// the pty together, so terminal output reaches the client while the engine is
+// idle, without a thread per session.
+import std.crypto
+import std.fs
+import std.io
+import std.json
+import std.time
+import ffi
+import sandbox
+import secrets
+import support
+import pty
 
-pub const MAX_FRAME: usize = 1024 * 1024
-const MAX_CLIENTS: usize = 4
+const ENGINE_NAME: str = "excode-core"
+const ENGINE_VERSION: str = "2.1.0"
+const FRAME_CAP: int = 262_144
+const READ_CAP: int = 2_097_152
+const POLL_MS: int = 400
 
-pub struct Frame {
-    pub id: u64,
-    pub method: str,
-    pub params: Map<str, json::Value>,
-}
-
-pub struct Reply {
-    pub id: u64,
-    pub ok: bool,
-    body: Map<str, json::Value>,
-}
-
-// Fan-out for `pty.data` and `agent.*` events. The UI holds one connection;
-// the cap keeps a second attach from doubling the output buffers.
-static mut CLIENTS: Vec<net::Conn> = Vec::with_capacity(MAX_CLIENTS)
-
-pub fn endpoint(relative: str) -> str {
-    return os::runtime_dir() + "/" + relative
-}
-
-pub fn listen(path: &str) -> Result<net::Listener, IpcError> {
-    let listener = net::unix_listen(path) or return Err(IpcError::Listen)
-    os::chmod(path, 0o600)
-    return Ok(listener)
-}
-
-pub fn serve(conn: net::Conn) {
-    if CLIENTS.len() >= MAX_CLIENTS {
-        conn.write_line(Reply::error("busy").encode())
-        conn.close()
-        return
+fn env_or(key: str, fallback: str) -> str {
+    match io.env(key) {
+        some(v) => { return v }
+        _ => { return fallback }
     }
+}
 
-    CLIENTS.push(conn)
-    defer {
-        CLIENTS.retain(|client| client.handle != conn.handle)
-        conn.close()
+fn run_dir() -> str {
+    let explicit = env_or("EXCODE_RUN_DIR", "")
+    if explicit != "" {
+        return explicit
     }
+    return env_or("HOME", ".") + "/run"
+}
 
-    loop {
-        let line = conn.read_line(MAX_FRAME) or break
-        let reply = match parse(line) {
-            Some(frame) => main::dispatch(frame),
-            None => Reply::error("bad_frame"),
+fn socket_path() -> str {
+    return run_dir() + "/core.sock"
+}
+
+fn token_path() -> str {
+    return run_dir() + "/core.token"
+}
+
+fn field(frame: Json, key: str) -> str {
+    match json.get_str(frame, key) {
+        some(v) => { return v }
+        _ => { return "" }
+    }
+}
+
+fn param(frame: Json, key: str) -> str {
+    match json.get_str(frame, "params." + key) {
+        some(v) => { return v }
+        _ => { return "" }
+    }
+}
+
+fn param_int(frame: Json, key: str, fallback: int) -> int {
+    match json.get_int(frame, "params." + key) {
+        some(v) => { return v }
+        _ => { return fallback }
+    }
+}
+
+fn frame_id(frame: Json) -> int {
+    match json.get_int(frame, "id") {
+        some(v) => { return v }
+        _ => { return 0 }
+    }
+}
+
+fn ok_frame(id: int) -> Json {
+    let body = json.object()
+    json.set_bool(body, "ok", true)
+    json.set_int(body, "id", id)
+    return body
+}
+
+fn err_frame(id: int, code: str, message: str) -> Json {
+    let body = json.object()
+    json.set_bool(body, "ok", false)
+    json.set_int(body, "id", id)
+    json.set_str(body, "error", code)
+    json.set_str(body, "message", message)
+    return body
+}
+
+fn send(fd: int, frame: Json) -> bool {
+    let line = json.encode(frame) + "\n"
+    let wrote = xc_write_all(fd, line, line.len())
+    return wrote == line.len()
+}
+
+fn event_text(name: str, key: str, value: str) -> Json {
+    let frame = json.object()
+    json.set_str(frame, "type", "event")
+    json.set_str(frame, "event", name)
+    let data = json.object()
+    json.set_str(data, key, value)
+    json.set(frame, "data", data)
+    return frame
+}
+
+fn event_int(name: str, key: str, value: int) -> Json {
+    let frame = json.object()
+    json.set_str(frame, "type", "event")
+    json.set_str(frame, "event", name)
+    let data = json.object()
+    json.set_int(data, key, value)
+    json.set(frame, "data", data)
+    return frame
+}
+
+fn meta(id: int) -> Json {
+    let body = ok_frame(id)
+    json.set_str(body, "engine", ENGINE_NAME)
+    json.set_str(body, "version", ENGINE_VERSION)
+    json.set_str(body, "target", "aarch64-linux-android")
+    json.set_str(body, "allocator", "arc")
+    json.set_int(body, "pid", xc_self_pid())
+    json.set_int(body, "uid", xc_self_uid())
+    json.set_str(body, "workspace", sandbox_root())
+    json.set_str(body, "modules", "ffi,ipc,sandbox,secrets,support,pty")
+    json.set_str(body, "terminal", "pty/session-per-connection")
+    json.set(body, "support", support_info())
+    return body
+}
+
+fn policy(id: int) -> Json {
+    let body = ok_frame(id)
+    json.set_str(body, "confinement", "workspace-relative")
+    json.set_str(body, "root", sandbox_root())
+    json.set_str(body, "peer_auth", "token+uid")
+    json.set_int(body, "read_cap", READ_CAP)
+    json.set_int(body, "frame_cap", FRAME_CAP)
+    json.set_str(body, "write_deny", ".git/hooks,.git/config,.git/modules,.git/worktrees,.excode/runtime")
+    json.set_str(body, "read_deny", "core.token,run/core.sock,run/core.token")
+    json.set_str(body, "terminal_env", "PATH,HOME,TMPDIR,LANG,TZ,LD_LIBRARY_PATH,EXCODE_RUN_DIR,EXCODE_WORKSPACE")
+    return body
+}
+
+fn workspace_list(id: int, frame: Json) -> Json {
+    match resolve(param(frame, "path")) {
+        ok(full) => {
+            match fs.list(full) {
+                ok(entries) => {
+                    let body = ok_frame(id)
+                    json.set_str(body, "entries", entries.join("\n"))
+                    json.set_int(body, "count", entries.len())
+                    return body
+                }
+                err(message) => { return err_frame(id, "io_error", message) }
+            }
         }
-        conn.write_line(reply.encode())
+        err(code) => { return err_frame(id, code, "path refused") }
     }
 }
 
-pub fn emit(event: str, data: Map<str, json::Value>) {
-    let frame = Map {
-        "type": "event",
-        "event": event,
-        "data": data,
-    }
-    let line = json::encode(frame)
-
-    for client in CLIENTS {
-        client.write_line(line)      // best effort: a slow reader is dropped by write_line
+fn workspace_read(id: int, frame: Json) -> Json {
+    match resolve(param(frame, "path")) {
+        ok(full) => {
+            match fs.read(full) {
+                ok(body_text) => {
+                    if body_text.len() > READ_CAP {
+                        return err_frame(id, "too_large", "file exceeds the read cap")
+                    }
+                    let body = ok_frame(id)
+                    json.set_str(body, "text", redact(body_text))
+                    json.set_int(body, "bytes", body_text.len())
+                    return body
+                }
+                err(message) => { return err_frame(id, "io_error", message) }
+            }
+        }
+        err(code) => { return err_frame(id, code, "path refused") }
     }
 }
 
-fn parse(line: str) -> Option<Frame> {
-    let value = json::parse(line) or return None
-    return Some(Frame {
-        id: json::u64(value, "id") or 0,
-        method: json::str(value, "method") or return None,
-        params: json::map(value, "params") or Map::new(),
-    })
+fn workspace_write(id: int, frame: Json) -> Json {
+    let payload = param(frame, "text")
+    match resolve_write(param(frame, "path")) {
+        ok(full) => {
+            if payload.len() > READ_CAP {
+                return err_frame(id, "too_large", "payload exceeds the write cap")
+            }
+            match fs.write(full, payload) {
+                ok(_) => {
+                    let body = ok_frame(id)
+                    json.set_int(body, "bytes", payload.len())
+                    return body
+                }
+                err(message) => { return err_frame(id, "io_error", message) }
+            }
+        }
+        err(code) => { return err_frame(id, code, "path refused") }
+    }
 }
 
-impl Reply {
-    pub fn ok(body: Map<str, json::Value>) -> Reply {
-        return Reply { id: 0, ok: true, body: body }
+fn workspace_mkdir(id: int, frame: Json) -> Json {
+    match resolve_write(param(frame, "path")) {
+        ok(full) => {
+            match fs.mkdir(full) {
+                ok(_) => { return ok_frame(id) }
+                err(message) => { return err_frame(id, "io_error", message) }
+            }
+        }
+        err(code) => { return err_frame(id, code, "path refused") }
+    }
+}
+
+fn workspace_remove(id: int, frame: Json) -> Json {
+    match resolve_write(param(frame, "path")) {
+        ok(full) => {
+            match fs.remove(full) {
+                ok(_) => { return ok_frame(id) }
+                err(message) => { return err_frame(id, "io_error", message) }
+            }
+        }
+        err(code) => { return err_frame(id, code, "path refused") }
+    }
+}
+
+fn dispatch(method: str, frame: Json) -> Json {
+    let id = frame_id(frame)
+    if method == "core.meta" {
+        return meta(id)
+    }
+    if method == "support.info" {
+        let body = ok_frame(id)
+        json.set(body, "support", support_info())
+        return body
+    }
+    if method == "security.policy" {
+        return policy(id)
+    }
+    if method == "ping" {
+        let body = ok_frame(id)
+        json.set_int(body, "now_ms", xc_now_ms())
+        json.set_int(body, "pid", xc_self_pid())
+        return body
+    }
+    if method == "workspace.list" {
+        return workspace_list(id, frame)
+    }
+    if method == "workspace.read" {
+        return workspace_read(id, frame)
+    }
+    if method == "workspace.write" {
+        return workspace_write(id, frame)
+    }
+    if method == "workspace.mkdir" {
+        return workspace_mkdir(id, frame)
+    }
+    if method == "workspace.remove" {
+        return workspace_remove(id, frame)
+    }
+    return err_frame(id, "unknown_method", "no such method")
+}
+
+fn read_frame(conn: int) -> Option<Json> {
+    let count = xc_read_line(conn, FRAME_CAP)
+    if count < 0 {
+        return none()
+    }
+    let raw = text_of(xc_line_buffer())
+    match json.decode(raw) {
+        ok(frame) => { return some(frame) }
+        err(_) => { return none() }
+    }
+}
+
+/// Handshake, then requests until the peer closes. Returns false when the
+/// channel was refused, so the caller can drop the connection quietly.
+fn serve_connection(conn: int, expected_token: str) -> bool {
+    match read_frame(conn) {
+        some(hello) => {
+            if field(hello, "method") != "hello" {
+                send(conn, err_frame(frame_id(hello), "handshake_required", "first frame must be hello"))
+                return false
+            }
+            let offered = param(hello, "token")
+            if offered.len() < 16 || !crypto.constant_eq(offered, expected_token) {
+                send(conn, err_frame(frame_id(hello), "handshake_refused", "token rejected"))
+                return false
+            }
+            let ack = ok_frame(0)
+            json.set_str(ack, "engine", ENGINE_NAME)
+            json.set_str(ack, "version", ENGINE_VERSION)
+            send(conn, ack)
+        }
+        _ => {
+            return false
+        }
     }
 
-    pub fn error(code: str) -> Reply {
-        return Reply { id: 0, ok: false, body: Map { "error": code } }
+    let mut fd = -1
+    let mut pid = -1
+
+    while true {
+        let ready = xc_poll3(conn, fd, -1, POLL_MS)
+        if ready < 0 {
+            break
+        }
+
+        if ready % 2 == 1 {
+            match read_frame(conn) {
+                some(frame) => {
+                    let method = field(frame, "method")
+                    let id = frame_id(frame)
+                    let mut handled = true
+                    if method == "shell.start" {
+                        if fd >= 0 {
+                            send(conn, err_frame(id, "session_exists", "a terminal is already running"))
+                        } else {
+                            match start(param_int(frame, "rows", 24), param_int(frame, "cols", 80)) {
+                                ok(session) => {
+                                    fd = session.fd
+                                    pid = session.pid
+                                    let body = ok_frame(id)
+                                    json.set_int(body, "pid", pid)
+                                    json.set_int(body, "rows", param_int(frame, "rows", 24))
+                                    json.set_int(body, "cols", param_int(frame, "cols", 80))
+                                    send(conn, body)
+                                }
+                                err(code) => {
+                                    send(conn, err_frame(id, code, "terminal refused"))
+                                }
+                            }
+                        }
+                    } else if method == "shell.write" {
+                        if fd < 0 {
+                            send(conn, err_frame(id, "no_session", "start a terminal first"))
+                        } else {
+                            let text = param(frame, "text")
+                            if send_text(fd, text) {
+                                let body = ok_frame(id)
+                                json.set_int(body, "bytes", text.len())
+                                send(conn, body)
+                            } else {
+                                send(conn, err_frame(id, "write_failed", "terminal did not accept input"))
+                            }
+                        }
+                    } else if method == "shell.resize" {
+                        if fd < 0 {
+                            send(conn, err_frame(id, "no_session", "start a terminal first"))
+                        } else if resize(fd, param_int(frame, "rows", 24), param_int(frame, "cols", 80)) {
+                            send(conn, ok_frame(id))
+                        } else {
+                            send(conn, err_frame(id, "resize_failed", "window size refused"))
+                        }
+                    } else if method == "shell.stop" {
+                        if fd < 0 {
+                            send(conn, err_frame(id, "no_session", "start a terminal first"))
+                        } else {
+                            let closing = pid
+                            stop(fd, pid)
+                            fd = -1
+                            pid = -1
+                            let code = exit_code(closing, 1)
+                            send(conn, ok_frame(id))
+                            send(conn, event_int("pty.exit", "code", code))
+                        }
+                    } else {
+                        handled = false
+                    }
+
+                    if !handled {
+                        if !send(conn, dispatch(method, frame)) {
+                            break
+                        }
+                    }
+                }
+                _ => {
+                    break
+                }
+            }
+        }
+
+        if fd >= 0 && (ready / 2) % 2 == 1 {
+            let got = xc_read_ready(fd)
+            if got > 0 {
+                let chunk = visible(text_of(xc_read_text()))
+                if chunk.len() > 0 {
+                    send(conn, event_text("pty.data", "text", chunk))
+                }
+            } else if got == 0 {
+                let closing = pid
+                xc_close_fd(fd)
+                fd = -1
+                pid = -1
+                let code = exit_code(closing, 1)
+                send(conn, event_int("pty.exit", "code", code))
+            }
+        }
     }
 
-    pub fn with_id(self: &mut Self, id: u64) {
-        self.id = id
+    if fd >= 0 {
+        stop(fd, pid)
     }
+    return true
+}
 
-    pub fn encode(self: &Self) -> str {
-        let mut body = self.body
-        body.insert("id", self.id)
-        body.insert("ok", self.ok)
-        return json::encode(body)
+/// Binds the channel, publishes the token, and serves peers in arrival order.
+fn run_server() -> int {
+    let dir = run_dir()
+    if xc_run_dir_ready(dir) != 0 {
+        io.eprintln("core: run directory refused")
+        return 2
     }
+    let token = crypto.random_token(24)
+    if xc_write_private(token_path(), token) != 0 {
+        io.eprintln("core: token file refused")
+        return 3
+    }
+    let path = socket_path()
+    xc_unlink_quiet(path)
+    let listener = xc_listen_unix(path, 8)
+    if listener < 0 {
+        io.eprintln("core: channel not bound")
+        return 4
+    }
+    let uid = xc_self_uid()
+    io.println("core: ready engine={ENGINE_NAME} version={ENGINE_VERSION} pid={xc_self_pid()} workspace={sandbox_root()}")
+    while true {
+        let conn = xc_accept_same_uid(listener, uid)
+        if conn < 0 {
+            time.sleep_ms(10)
+            continue
+        }
+        serve_connection(conn, token)
+        xc_close_fd(conn)
+    }
+    return 0
 }

@@ -1,37 +1,45 @@
 package com.exelyn.excode
 
 import android.os.Bundle
-import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import com.exelyn.excode.ui.shell.WorkspaceShell
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.concurrent.thread
+import com.exelyn.excode.core.AgentConfigStore
+import com.exelyn.excode.platform.AndroidEnv
+import com.exelyn.excode.ui.app.ExcodeApp
+import com.exelyn.excode.ui.env.LocalEnv
+import com.exelyn.excode.ui.app.ExcodeState
+import com.exelyn.excode.ui.theme.Excode
 
 class MainActivity : ComponentActivity() {
-    private val engineReady = AtomicBoolean(false)
-
     override fun onCreate(savedInstanceState: Bundle?) {
-        val splash = installSplashScreen()
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val core = (application as ExcodeApplication).core
-        val startedAt = SystemClock.uptimeMillis()
+        val app = application as ExcodeApplication
+        val core = app.core
+        val agents = AgentConfigStore(this, app.credentials)
+        val version = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrNull() ?: "1.1.1"
 
-        thread(name = "excode-engine-handshake", isDaemon = true) {
-            core.meta()
-            engineReady.set(true)
-        }
-
-        splash.setKeepOnScreenCondition {
-            !engineReady.get() && SystemClock.uptimeMillis() - startedAt < 1_200
-        }
+        val env = AndroidEnv(applicationContext, core, agents, version)
 
         setContent {
-            WorkspaceShell(core = core)
+            val state = remember { ExcodeState(env.prefs) }
+            CompositionLocalProvider(LocalEnv provides env) {
+                Surface(Modifier.fillMaxSize().background(Excode.base)) {
+                    ExcodeApp(state = state, version = version)
+                }
+            }
         }
     }
 }

@@ -34,3 +34,12 @@ android/app/build
 android/local.properties
 android/.idea
 *.iml
+
+# Python
+__pycache__/
+*.pyc
+
+# Engine artefact produced by scripts/build-engine.sh
+/android/app/src/main/jniLibs/
+
+/build/

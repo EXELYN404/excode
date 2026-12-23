@@ -1,0 +1,199 @@
+// Workspace confinement. Every path that crosses the IPC boundary is resolved
+// here, and the workspace root is derived from the install location rather than
+// from the request, so a caller cannot widen the scope it was granted.
+import std.fs
+import std.io
+@cimport("string.h")
+@cimport("stdlib.h")
+@cimport("unistd.h")
+
+extern "C" fn realpath(path: cstr, resolved: cstr) -> cstr
+extern "C" fn memchr(block: cstr, value: int, size: int) -> cstr
+
+/// Directories whose contents execute code for the runtime or for git.
+fn write_deny() -> List<str> {
+    return [".git/hooks/", ".git/config", ".git/modules/", ".git/worktrees/",
+            ".excode/runtime/"]
+}
+
+/// Files an agent may read but never rewrite through the engine.
+fn read_deny() -> List<str> {
+    return ["core.token", "run/core.sock", "run/core.token"]
+}
+
+fn sandbox_root() -> str {
+    match io.env("EXCODE_WORKSPACE") {
+        some(v) => { return trim_slash(v) }
+        _ => {}
+    }
+    match io.env("HOME") {
+        some(home) => { return trim_slash(home) + "/workspace" }
+        _ => {}
+    }
+    return "/data/data/com.exelyn.excode/files/workspace"
+}
+
+fn trim_slash(path: str) -> str {
+    let mut out = path
+    while out.len() > 1 && out.ends_with("/") {
+        out = out.slice(0, out.len() - 1)
+    }
+    return out
+}
+
+fn has_control(s: str) -> bool {
+    let mut code = 1
+    while code < 32 {
+        let hit = memchr(s, code, s.len())
+        if hit != null {
+            return true
+        }
+        code += 1
+    }
+    let del = memchr(s, 127, s.len())
+    return del != null
+}
+
+/// Folds `.` segments away and refuses any `..` that would climb past the root.
+fn normalize_relative(rel: str) -> Option<str> {
+    let parts = rel.split("/")
+    let mut kept: List<str> = []
+    for part in parts {
+        if part == "" || part == "." {
+            continue
+        }
+        if part == ".." {
+            if kept.len() == 0 {
+                return none()
+            }
+            kept = kept.slice(0, kept.len() - 1)
+            continue
+        }
+        kept.push(part)
+    }
+    return some(kept.join("/"))
+}
+
+fn last_index_of(s: str, needle: str) -> int {
+    let mut found = -1
+    let mut from = 0
+    while from < s.len() {
+        let idx = s.slice(from, s.len()).index_of(needle)
+        if idx < 0 {
+            return found
+        }
+        found = from + idx
+        from = found + 1
+    }
+    return found
+}
+
+/// The nearest ancestor that exists on disk, so a link can be resolved before
+/// the final path is created.
+fn existing_ancestor(path: str) -> str {
+    let mut probe = path
+    while probe.len() > 1 && !fs.exists(probe) {
+        let cut = last_index_of(probe, "/")
+        if cut <= 0 {
+            return "/"
+        }
+        probe = probe.slice(0, cut)
+    }
+    return probe
+}
+
+fn canonical(path: str) -> str {
+    return realpath(path, null)
+}
+
+fn inside(base: str, candidate: str) -> bool {
+    if candidate == base {
+        return true
+    }
+    return candidate.starts_with(base + "/")
+}
+
+fn crosses_link(base: str, full: str) -> bool {
+    let ancestor = existing_ancestor(full)
+    let real_base = canonical(existing_ancestor(base))
+    let real_ancestor = canonical(ancestor)
+    if real_ancestor.len() == 0 {
+        return true
+    }
+    return !inside(real_base, real_ancestor)
+}
+
+fn matches_prefix(rel: str, prefix: str) -> bool {
+    return rel == prefix || rel.starts_with(prefix)
+}
+
+fn denied(rel: str, deny: List<str>) -> bool {
+    for entry in deny {
+        if rel == entry {
+            return true
+        }
+        if entry.ends_with("/") && rel.starts_with(entry) {
+            return true
+        }
+        if matches_prefix(rel, entry + "/") {
+            return true
+        }
+    }
+    return false
+}
+
+fn resolve(rel: str) -> Result<str> {
+    if has_control(rel) {
+        return err("path_forbidden")
+    }
+    if rel.starts_with("/") {
+        return err("path_not_relative")
+    }
+    let root = sandbox_root()
+    let mut sane = ""
+    match normalize_relative(rel) {
+        some(v) => { sane = v }
+        _ => { return err("path_escape") }
+    }
+    if denied(sane, read_deny()) {
+        return err("path_forbidden")
+    }
+    let full = if sane == "" { root } else { root + "/" + sane }
+    if crosses_link(root, full) {
+        return err("path_symlink")
+    }
+    return ok(full)
+}
+
+/// Same as `resolve`, plus the directories whose contents execute code.
+fn resolve_write(rel: str) -> Result<str> {
+    let tick = resolve(rel)
+    match tick {
+        ok(full) => {
+            let sane = relative_to(sandbox_root(), full)
+            if denied(sane, write_deny()) {
+                return err("path_forbidden")
+            }
+            return ok(full)
+        }
+        err(message) => { return err(message) }
+    }
+}
+
+fn relative_to(base: str, full: str) -> str {
+    if full == base {
+        return ""
+    }
+    let prefix = base + "/"
+    if !full.starts_with(prefix) {
+        return ""
+    }
+    return full.slice(prefix.len(), full.len())
+}
+
+fn too_large(path: str, cap: int) -> bool {
+    match fs.read(path) {
+        ok(body) => { return body.len() > cap }
+        _ => { return false }
+    }
+}

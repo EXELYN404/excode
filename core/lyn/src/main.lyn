@@ -1,67 +1,13 @@
-// EXCODE Core Engine — bootstrap and IPC dispatch.
-mod fs
-mod pty
-mod buffer
-mod syntax
-mod agent
-mod distro
-mod support
-mod ipc
+// Entry point of the Excode core engine. The process is started by the Android
+// service and lives for the lifetime of the app; all work arrives over the
+// private channel that `ipc.run_server` owns.
+import std.io
+import ipc
 
-use core::log
-
-pub const VERSION: str = "1.3.0"
-const SOCKET: str = "excode/core.sock"
-
-pub fn main(args: &[str]) -> i32 {
-    let socket = ipc::endpoint(SOCKET)
-    let listener = ipc::listen(&socket) or return 1
-
-    log::info("excode-core ${VERSION} listening on ${socket}")
-    defer { listener.close() }
-
-    loop {
-        let conn = listener.accept() or continue
-        ipc::serve(conn)
+fn main() -> int {
+    let status = run_server()
+    if status != 0 {
+        return status
     }
     return 0
-}
-
-// Boot descriptor: the UI reads the engine version and the support channel from
-// here once, instead of embedding either of them in the app.
-fn core_meta(params: ipc::Params) -> ipc::Reply {
-    return ipc::Reply::ok(Map {
-        "version": VERSION,
-        "target": "aarch64-linux-android",
-        "support": Map {
-            "vendor": support::VENDOR,
-            "url": support::URL,
-            "label": support::LABEL,
-        },
-    })
-}
-
-pub fn dispatch(frame: ipc::Frame) -> ipc::Reply {
-    match frame.method {
-        "fs.list"    => fs::list(frame.params),
-        "fs.read"    => fs::read(frame.params),
-        "fs.write"   => fs::write(frame.params),
-        "pty.open"   => pty::open(frame.params),
-        "pty.write"  => pty::write(frame.params),
-        "pty.resize" => pty::resize(frame.params),
-        "pty.close"  => pty::close(frame.params),
-        "pty.sessions" => pty::sessions(frame.params),
-        "buf.open"   => buffer::open(frame.params),
-        "buf.edit"   => buffer::edit(frame.params),
-        "buf.save"   => buffer::save(frame.params),
-        "lang.index" => syntax::index(frame.params),
-        "agent.list" => agent::list(frame.params),
-        "agent.run"  => agent::run(frame.params),
-        "agent.approve" => agent::approve(frame.params),
-        "support.info" => support::info(frame.params),
-        "core.meta" => core_meta(frame.params),
-        "distro.list" => distro::list(frame.params),
-        "distro.install" => distro::install(frame.params),
-        _ => ipc::Reply::error("unknown_method"),
-    }
 }
