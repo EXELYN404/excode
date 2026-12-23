@@ -458,7 +458,9 @@
     label.append(document.createTextNode(state.active.name));
     wrap.append(label);
     const body = node("div", "msg-body", "");
-    body.append(node("div", "acp-hello", `Session ready · ${state.models.length} models available`));
+    body.append(node("div", "acp-hello", state.models.length
+      ? `Session ready · ${state.models.length} models available`
+      : "Session ready"));
     if ((session.authMethods || []).length) {
       const auth = node("div", "acp-auth");
       auth.append(node("span", "acp-auth-label", "This agent supports sign-in:"));

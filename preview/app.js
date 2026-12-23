@@ -1460,9 +1460,11 @@ function msgLabel(text) {
   const label = el("div", "msg-label");
   const acp = window.ExcodeAcp;
   if (acp && acp.isActive() && text === acp.name() && acp.icon()) {
+    const src = acp.icon();
     const img = el("img", "msg-logo");
-    img.src = acp.icon();
+    img.src = src;
     img.alt = "";
+    if (/\.(png|webp|jpe?g)(\?|$)/i.test(src)) img.classList.add("mark-color");
     label.append(img);
   }
   label.append(document.createTextNode(text));

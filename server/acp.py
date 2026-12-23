@@ -586,12 +586,15 @@ class Session:
     def start(self, create: bool = True) -> dict:
         cmd = self.agent["cmd"]
         args = list(self.agent.get("args") or [])
-        env = {
-            "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+        # Agents read their own provider credentials from the environment, so the
+        # session inherits it and only pins the terminal-facing values.
+        env = dict(os.environ)
+        env.update({
             "HOME": str(STATE_DIR),
             "TERM": "xterm-256color",
             "LANG": "C.UTF-8",
-        }
+        })
+        env.update({str(k): str(v) for k, v in (self.agent.get("env") or {}).items()})
         self.emit({"type": "status", "state": "starting", "detail": f"{cmd} {' '.join(args)}".strip()})
         self.proc = subprocess.Popen(
             [cmd, *args],
