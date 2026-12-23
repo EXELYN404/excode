@@ -1227,6 +1227,7 @@
     models,
     icon: () => (state.active && state.active.icon) || "",
     model: () => state.model,
+    engineModel: () => state.model || engine.data?.model || "",
     bundled: bundledActive,
     setModel,
     cancel,
@@ -1236,6 +1237,10 @@
     refreshEngine,
     paintModelSource,
   };
+
+  /* Ask answers through the engine provider, so its model is known before any
+   * agent connects. */
+  loadEngine().then(() => window.Excode?.paintComposerModel?.());
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();

@@ -1900,7 +1900,7 @@ function setMode(mode) {
 let askAbort = null;
 
 function askLabel() {
-  const model = window.ExcodeAcp?.model?.() || "";
+  const model = window.ExcodeAcp?.engineModel?.() || "";
   return model ? `Ask · ${model.replace(/:latest$/, "")}` : "Ask";
 }
 
