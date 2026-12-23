@@ -219,8 +219,8 @@ excode/
 The signed package is published on the [releases page](https://github.com/EXELYN404/excode/releases):
 
 ```bash
-curl -LO https://github.com/EXELYN404/excode/releases/download/v1.3.0-android/excode-1.3.0-arm64-v8a.apk
-adb install -r excode-1.3.0-arm64-v8a.apk
+curl -LO https://github.com/EXELYN404/excode/releases/download/v1.3.1-android/excode-1.3.1-arm64-v8a.apk
+adb install -r excode-1.3.1-arm64-v8a.apk
 ```
 
 ## Build
@@ -237,7 +237,7 @@ A tag that ends in `-android` builds the package, attaches it to that release
 and leaves the desktop workflow untouched:
 
 ```bash
-git tag v1.3.0-android && git push origin v1.3.0-android
+git tag v1.3.1-android && git push origin v1.3.1-android
 ```
 
 Before publishing, the workflow inspects the package: development sources
@@ -279,6 +279,27 @@ Lyn has no Android target of its own, so the release path is
 `lyn build --emit-c` followed by the NDK clang driver with `-static`. The
 result is a static PIE: no `NEEDED` entries and no interpreter, which is what
 Android requires before it will execute a file from `nativeLibraryDir`.
+
+Bionic additionally refuses to map an executable whose TLS segment is
+under-aligned (64 bytes on AArch64). `lld` derives that header from the widest
+thread-local object in the image, which is one word, so the pipeline raises it
+after the link and asserts the result:
+
+```bash
+scripts/align-tls.py android/app/src/main/jniLibs/arm64-v8a/libexcode_core.so
+scripts/align-tls.py android/app/src/main/jniLibs/arm64-v8a/libexcode_core.so --check
+```
+
+Before a release, the same smoke suite runs against the device architecture
+under user-mode emulation, so a binary that bionic would reject fails CI rather
+than a phone:
+
+```bash
+sudo apt-get install -y qemu-user-static
+printf '#!/bin/sh\nexec qemu-aarch64-static %s "$@"\n' \
+  "$PWD/android/app/src/main/jniLibs/arm64-v8a/libexcode_core.so" > run-arm.sh
+chmod +x run-arm.sh && python3 scripts/engine-smoke.py ./run-arm.sh
+```
 
 ```bash
 python3 scripts/engine-smoke.py build/excode-core   # channel contract

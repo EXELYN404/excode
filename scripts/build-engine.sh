@@ -90,6 +90,7 @@ mkdir -p "$out"
 "$toolchain/$abi-clang" -O2 -static -I "$engine/c" -I "$runtime" \
   -o "$out/libexcode_core.so" "$work/core.c" "$runtime"/rt_*.c
 "$toolchain/llvm-strip" --strip-all "$out/libexcode_core.so"
+"$root/scripts/align-tls.py" "$out/libexcode_core.so"
 
 if ! "$toolchain/llvm-readelf" -d "$out/libexcode_core.so" | grep -q NEEDED; then
   echo "elf: static, $(stat -c%s "$out/libexcode_core.so") bytes"

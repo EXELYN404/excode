@@ -281,12 +281,12 @@ fn serve_connection(conn: int, expected_token: str) -> bool {
     match read_frame(conn) {
         some(hello) => {
             if field(hello, "method") != "hello" {
-                send(conn, err_frame(0, "handshake_required", "first frame must be hello"))
+                send(conn, err_frame(frame_id(hello), "handshake_required", "first frame must be hello"))
                 return false
             }
             let offered = param(hello, "token")
             if offered.len() < 16 || !crypto.constant_eq(offered, expected_token) {
-                send(conn, err_frame(0, "handshake_refused", "token rejected"))
+                send(conn, err_frame(frame_id(hello), "handshake_refused", "token rejected"))
                 return false
             }
             let ack = ok_frame(0)

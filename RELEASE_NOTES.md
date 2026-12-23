@@ -1,12 +1,19 @@
-# EXCODE v1.3.0 — Android
+# EXCODE v1.3.1 — Android
 
 The Exelyn Shell now runs in the engine. The terminal panel is a real pty served
 by the Lyn core, not a local simulation.
 
+**v1.3.0 is withdrawn.** Its engine was packaged correctly but bionic refused to
+map it: a static executable must present a 64-byte aligned TLS segment, and the
+linker emitted 8. On a device the service started, found nothing it could
+execute, and the panel fell back to its local simulation. v1.3.1 raises the
+header after the link (`scripts/align-tls.py`), asserts it in CI, and runs the
+channel smoke suite against the device architecture under user-mode emulation.
+
 ## Package
-- `excode-1.3.0-arm64-v8a.apk`, signed with the Exelyn Research release key
+- `excode-1.3.1-arm64-v8a.apk`, signed with the Exelyn Research release key
 - Application id `com.exelyn.excode`, minimum Android 8.0 (API 26), target API 35
-- versionCode 6
+- versionCode 7
 
 ## Terminal
 - `pty.lyn` opens the master, forks the shell into a new session with the
@@ -26,10 +33,19 @@ by the Lyn core, not a local simulation.
 - Ctrl, Escape and the arrow keys now reach the shell as control bytes and
   cursor sequences; on a pane without an engine they keep the local fallback.
 
+## Engine loading
+- The static image is a PIE with no `NEEDED` entries and no interpreter, so
+  Android executes it from `nativeLibraryDir`.
+- Its PT_TLS alignment is raised to 64 bytes, which is what bionic checks before
+  it maps an executable.
+- Both are asserted in the pipeline; the release job additionally runs the whole
+  channel suite on the AArch64 image under `qemu-aarch64-static`.
+
 ## Verification
 - Engine: 7 modules verify with 0 errors, 20 unit tests pass (6 of them for the
-  terminal text filter), 22 channel smoke checks pass, including a live shell
-  session that echoes a marker, resizes, stops and reports its exit.
+  terminal text filter), 22 channel smoke checks pass on the host and on the
+  device architecture, including a live shell session that echoes a marker,
+  resizes, stops and reports its exit.
 - App: the terminal session is covered by the smoke run, not by a JVM test,
   because the contract is the socket; the unit suite still gates the package.
 

@@ -25,6 +25,7 @@ class Channel:
         self.sock.settimeout(FRAME_TIMEOUT)
         self.sock.connect(path)
         self.stream = self.sock.makefile("rwb")
+        self.buffered = []
 
     def send(self, frame):
         self.stream.write((json.dumps(frame) + "\n").encode())
@@ -37,8 +38,35 @@ class Channel:
         return json.loads(line)
 
     def call(self, ident, method, **params):
+        """Sends a request and returns its reply, holding on to events that
+        arrive in between: terminal output is not ordered against replies."""
         self.send({"id": ident, "method": method, "params": params})
-        return self.recv()
+        deadline = time.time() + FRAME_TIMEOUT
+        while time.time() < deadline:
+            frame = self.recv()
+            if frame is None:
+                return None
+            if frame.get("id") == ident:
+                return frame
+            self.buffered.append(frame)
+        return None
+
+    def wait_for(self, wanted, timeout):
+        for index, frame in enumerate(self.buffered):
+            if wanted(frame):
+                return self.buffered.pop(index)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                frame = self.recv()
+            except OSError:
+                return None
+            if frame is None:
+                return None
+            if wanted(frame):
+                return frame
+            self.buffered.append(frame)
+        return None
 
     def close(self):
         try:
@@ -71,21 +99,6 @@ def start(binary, run_dir, workspace, home):
         time.sleep(0.05)
     proc.kill()
     raise SystemExit("engine did not publish its channel in time")
-
-
-def collect(chan, wanted, timeout):
-    """Reads frames until one satisfies `wanted`; None on timeout or close."""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        try:
-            frame = chan.recv()
-        except OSError:
-            return None
-        if frame is None:
-            return None
-        if wanted(frame):
-            return frame
-    return None
 
 
 def check(name, condition, detail=""):
@@ -201,8 +214,7 @@ def main():
         )
 
         chan.call(12, "shell.write", text="echo excode-pty-ok\r")
-        echoed = collect(
-            chan,
+        echoed = chan.wait_for(
             lambda f: f.get("event") == "pty.data"
             and "excode-pty-ok" in (f.get("data") or {}).get("text", ""),
             10.0,
@@ -214,7 +226,7 @@ def main():
 
         stopped = chan.call(14, "shell.stop")
         failures += check("terminal stops", stopped and stopped.get("ok") is True, stopped)
-        exited = collect(chan, lambda f: f.get("event") == "pty.exit", 10.0)
+        exited = chan.wait_for(lambda f: f.get("event") == "pty.exit", 10.0)
         failures += check(
             "terminal reports its exit",
             exited is not None and isinstance((exited.get("data") or {}).get("code"), int),

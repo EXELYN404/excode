@@ -111,6 +111,10 @@ explains the reasoning and the code that implements each one.
   file cannot close the fence early by containing the marker.
 - New tests for a security control are part of the change that adds the control;
   `android/app/src/test/java/com/exelyn/excode/core` holds the current set.
+- The engine runs on the host and, before a release, on the device architecture
+  under `qemu-aarch64-static`; both run `scripts/engine-smoke.py`. The TLS
+  alignment check (`scripts/align-tls.py <so> --check`) is part of the pipeline,
+  because bionic rejects a static executable without it.
 - Engine changes only pass review with `scripts/build-engine.sh host` reporting
   no problems: it verifies every module with the pinned Lyn toolchain, runs the
   engine tests, and drives the channel smoke test. CI runs it on every pull

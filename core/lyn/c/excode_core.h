@@ -179,6 +179,8 @@ int xc_set_nonblock(int fd) {
   return fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 }
 
+/* ---- process ----------------------------------------------------------- */
+
 /* ---- terminal ---------------------------------------------------------- */
 
 #define XC_IO_CAP 65536

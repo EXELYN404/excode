@@ -44,6 +44,21 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
 
+      - name: Exercise the engine for the device architecture
+        run: |
+          set -eu
+          arch="$PWD/android/app/src/main/jniLibs/arm64-v8a/libexcode_core.so"
+          python3 scripts/align-tls.py "$arch" --check
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-static
+          proxy="$PWD/build/device-proxy"
+          mkdir -p "$proxy"
+          cp "$arch" "$proxy/libexcode_core.so"
+          chmod +x "$proxy/libexcode_core.so"
+          printf '#!/bin/sh\nexec qemu-aarch64-static %s "$@"\n' "$proxy/libexcode_core.so" > "$proxy/run.sh"
+          chmod +x "$proxy/run.sh"
+          python3 scripts/engine-smoke.py "$proxy/run.sh"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
