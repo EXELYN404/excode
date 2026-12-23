@@ -1586,6 +1586,8 @@ function paintGreeting() {
     text = `The agent works on ${project.label} at ${project.branch}. Describe the change you want.`;
   } else if (!agentReady) {
     text = "Connect an agent once, then describe the change you want. Everything runs on this device.";
+  } else if (window.ExcodeAcp?.isActive?.() && window.ExcodeAcp.model?.()) {
+    text = `${window.ExcodeAcp.name()} on ${window.ExcodeAcp.model()}. Describe the change you want.`;
   } else if (window.ExcodeThread && window.ExcodeThread.list().length) {
     text = "Your last session is saved. Start a new turn, or reopen it from the chat tab.";
   } else {
@@ -1958,13 +1960,18 @@ function paintRunSheet() {
   const list = acpOn ? acp.models() : [];
   const current = list.find((item) => item.id === acp?.model?.());
   const managed = acpOn && !list.length;
+  const bundled = Boolean(acpOn && acp?.bundled?.());
   paintModelTrigger({
     name: current ? current.name : managed ? "Agent default" : cfg ? cfg.model || "Agent default" : "No model yet",
-    id: current ? current.id : managed ? "chosen by the agent" : "configure an agent first",
+    id: current && current.id !== current.name
+      ? current.id
+      : managed ? "chosen by the agent" : "configure an agent first",
     enabled: Boolean(list.length),
   });
   hint.textContent = list.length
-    ? `${list.length} models reported by the running agent.`
+    ? bundled
+      ? `${list.length} models available on this device.`
+      : `${list.length} models reported by the running agent.`
     : acpOn
       ? "This agent manages its own model."
       : "Custom transports set the model in agent settings.";
@@ -2011,7 +2018,7 @@ function paintModelList() {
     row.dataset.model = item.id;
     const text = el("span", "modelrow-text");
     text.append(el("b", null, item.name));
-    text.append(el("small", null, item.id));
+    if (item.name !== item.id) text.append(el("small", null, item.id));
     row.append(text);
     if (item.id === current) {
       row.classList.add("is-active");
@@ -2029,7 +2036,7 @@ function paintModelList() {
 
 function openModelSheet(options, hint) {
   modelOptions = options;
-  modelPick = window.ExcodeAcp && agentKind() === "acp" && window.ExcodeAcp.isActive()
+  modelPick = window.ExcodeAcp?.isActive()
     ? (id) => window.ExcodeAcp.setModel(id).then((ok) => { if (ok) toast(`Model set to ${id}`); return ok; })
     : null;
   modelQuery = "";
@@ -2038,7 +2045,15 @@ function openModelSheet(options, hint) {
   if (sub) sub.textContent = hint || "Reported by the running agent.";
   paintModelList();
   modelSheet.hidden = false;
+  window.ExcodeAcp?.paintModelSource?.();
   if (options.length > 8) requestAnimationFrame(() => modelSearch?.focus());
+}
+
+function setModelOptions(options, hint) {
+  modelOptions = options || [];
+  const sub = $("#model-sub");
+  if (sub && hint) sub.textContent = hint;
+  paintModelList();
 }
 
 if (modelSearch) {
@@ -2053,14 +2068,30 @@ if (modelSheet) {
   }));
 }
 
-$("#run-model-btn")?.addEventListener("click", () => {
+function openAgentModels() {
   const acp = window.ExcodeAcp;
-  if (!acp || agentKind() !== "acp" || !acp.isActive()) {
+  if (!acp || !acp.isActive()) {
     toast("Connect an agent first", true);
     return;
   }
-  openModelSheet(acp.models(), "Reported by the running agent.");
-});
+  openModelSheet(acp.models(), acp.bundled?.()
+    ? "Served by the engine provider on this device."
+    : "Reported by the running agent.");
+}
+
+function paintComposerModel() {
+  const chip = $("#composer-model");
+  if (!chip) return;
+  const acp = window.ExcodeAcp;
+  const model = acp && acp.isActive() ? acp.model() : "";
+  chip.hidden = !model;
+  if (!model) return;
+  chip.textContent = model.replace(/:latest$/, "");
+  chip.title = `Model: ${model}`;
+}
+
+$("#run-model-btn")?.addEventListener("click", openAgentModels);
+$("#composer-model")?.addEventListener("click", openAgentModels);
 
 $("#run-menu").addEventListener("click", () => {
   paintRunSheet();
@@ -2156,7 +2187,7 @@ window.Excode = {
   setPane, openFile, resetThread, renderIsland, saveActive, loadTree, setAgentConfig,
   addMessage, newSession, resumeSession, persistSession, recordEvent, paintHistory,
   syncSessionControls, openDrawer, closeDrawer, paintAttachState, paintGreeting,
-  openModelSheet, paintRunSheet,
+  openModelSheet, paintRunSheet, setModelOptions, paintComposerModel, openAgentModels,
 };
 
 $("#save-file").addEventListener("click", saveActive);

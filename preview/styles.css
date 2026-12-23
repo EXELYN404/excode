@@ -980,6 +980,26 @@ svg { display: block; }
 
 .modepill.is-on { background: var(--bg-active); color: var(--fg-default); }
 
+/* Active model next to the mode pill: always visible, always switchable. */
+.modelchip {
+  display: flex;
+  align-items: center;
+  max-width: 148px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 9999px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+
+.modelchip[hidden] { display: none; }
+.modelchip:active { background: var(--bg-active); color: var(--fg-default); }
+
 .composer-spacer { flex: 1; }
 
 .send {
@@ -2547,6 +2567,8 @@ button.statusitem:active { background: var(--bg-hover); }
   color: #b4b4b4;
 }
 
+.modelbtn-caret { display: grid; place-items: center; flex: none; color: #6f6f6f; }
+
 .modelbtn-text {
   flex: 1;
   min-width: 0;
@@ -2968,35 +2990,25 @@ button.statusitem:active { background: var(--bg-hover); }
 .msg-logo.mark-color { filter: none; opacity: 1; border-radius: 3px; }
 .acp-mark.mark-color { filter: none; opacity: 1; border-radius: 4px; }
 
-/* Engine settings for the bundled agent: provider, model, key. */
-.engine {
-  display: flex; flex-direction: column; gap: 12px;
-  padding: 14px; margin-bottom: 12px;
-  border: 1px solid var(--border-default); border-radius: 14px;
-  background: #0c0c0c;
+/* Provider strip inside the model sheet: the bundled engine takes its model
+   list from a provider, so the provider lives next to the list it fills. */
+.msrc { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.msrc[hidden] { display: none; }
+.msrc-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.msrc-row::-webkit-scrollbar { display: none; }
+.msrc-chip {
+  flex: none; height: 30px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border-default); background: transparent;
+  color: var(--fg-muted); font: inherit; font-size: 12px; font-weight: 550;
+  white-space: nowrap; cursor: pointer;
 }
-.engine[hidden] { display: none; }
-.engine-head { display: flex; align-items: baseline; gap: 8px; }
-.engine-title { font-size: 13px; font-weight: 650; letter-spacing: -.01em; }
-.engine-chip { margin-left: auto; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-subtle); }
-.engine-chip.is-live { color: var(--accent-green); }
-.engine-chip[hidden] { display: none; }
-.engine-sub { margin: -4px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--fg-muted); }
-.engine-field { display: flex; flex-direction: column; }
-.engine-field[hidden] { display: none; }
+.msrc-chip.is-on { background: var(--fg-default); border-color: var(--fg-default); color: #0b0b0b; }
+.msrc-key[hidden] { display: none; }
 .engine-input {
-  width: 100%; height: 38px; padding: 0 12px;
+  width: 100%; height: 40px; padding: 0 12px;
   border: 1px solid #262626; border-radius: 10px;
   background: #101010; color: var(--fg-default);
-  font: inherit; font-size: 12.5px;
+  font-family: var(--font-sans); font-size: 13px; letter-spacing: 0;
 }
 .engine-input::placeholder { color: #6b6b6b; }
 .engine-input:focus { outline: none; border-color: #3d3d3d; }
-.engine-actions { display: flex; align-items: center; gap: 10px; }
-.engine-save {
-  height: 36px; padding: 0 18px; border-radius: 10px;
-  border: 0; background: var(--fg-default); color: #0b0b0b;
-  font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer;
-}
-.engine-save:active { transform: scale(.98); }
-.engine-save[disabled] { opacity: .5; }

@@ -160,16 +160,15 @@ def describe() -> dict:
 def save(payload: dict) -> dict:
     provider = BY_ID.get(str(payload.get("provider") or "ollama"), BY_ID["ollama"])
     stored = _read()
-    api_key = str(payload.get("apiKey") or "").strip()
-    if not api_key:
-        # An empty field means "keep the key already stored for this provider".
-        api_key = stored.get("apiKey", "") if stored.get("provider") == provider["id"] else ""
-    _write({
-        "provider": provider["id"],
-        "model": str(payload.get("model") or "").strip(),
-        "base": str(payload.get("base") or provider["base"]).strip(),
-        "apiKey": api_key,
-    })
+    same = stored.get("provider") == provider["id"]
+    # An empty field means "keep what is already stored for this provider".
+    api_key = str(payload.get("apiKey") or "").strip() or (stored.get("apiKey", "") if same else "")
+    base = str(payload.get("base") or "").strip() or (stored.get("base", "") if same else "") or provider["base"]
+    model = str(payload.get("model") or "").strip()
+    if not model:
+        names = models(provider["id"], base, api_key)
+        model = names[0] if names else ""
+    _write({"provider": provider["id"], "model": model, "base": base, "apiKey": api_key})
     return describe()
 
 

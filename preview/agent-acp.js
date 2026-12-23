@@ -263,143 +263,110 @@
     return state.agents;
   }
 
-  /* ── engine settings ───────────────────────────────────────────────────── */
+  /* ── engine models ─────────────────────────────────────────────────────── */
 
-  const engine = { data: null, busy: false };
+  const engine = { data: null };
 
-  function engineEls() {
-    return {
-      panel: document.querySelector("#engine-config"),
-      provider: document.querySelector("#engine-provider"),
-      model: document.querySelector("#engine-model"),
-      models: document.querySelector("#engine-models"),
-      base: document.querySelector("#engine-base"),
-      key: document.querySelector("#engine-key"),
-      save: document.querySelector("#engine-save"),
-      chip: document.querySelector("#engine-chip"),
-    };
-  }
-
-  function paintEngineState(text, live) {
-    const chip = document.querySelector("#engine-chip");
-    if (!chip) return;
-    chip.textContent = text || "";
-    chip.hidden = !text;
-    chip.classList.toggle("is-live", Boolean(live));
-  }
-
-  function keyFieldVisible(provider) {
-    return Boolean(provider && (provider.needsKey || provider.id === "custom"));
-  }
-
-  function paintEngineFields(provider) {
-    document.querySelector("#engine-base-field").hidden = !provider || provider.id !== "custom";
-    document.querySelector("#engine-key-field").hidden = !keyFieldVisible(provider);
-  }
-
-  function paintEngineModels(names) {
-    const list = document.querySelector("#engine-models");
-    if (!list) return;
-    list.replaceChildren(...(names || []).map((name) => {
-      const option = document.createElement("option");
-      option.value = name;
-      return option;
-    }));
-  }
-
-  function paintEngineProvider(data) {
-    const els = engineEls();
-    if (!els.provider) return;
-    els.provider.replaceChildren(...(data.providers || []).map((provider) => {
-      const option = document.createElement("option");
-      option.value = provider.id;
-      option.textContent = provider.name;
-      option.title = provider.detail || "";
-      return option;
-    }));
-    els.provider.value = data.provider;
-    els.model.value = data.model || "";
-    els.base.value = data.base || "";
-    const chosen = (data.providers || []).find((provider) => provider.id === data.provider);
-    els.key.value = "";
-    els.key.placeholder = data.hasKey ? "stored on this device · leave blank to keep" : "paste the key";
-    paintEngineFields(chosen);
-    paintEngineModels(data.models);
-    paintEngineState(data.hasKey ? "key stored" : "", Boolean(data.hasKey));
+  function bundledActive() {
+    return Boolean(state.active && state.active.bundled);
   }
 
   async function loadEngine(force) {
-    const els = engineEls();
-    if (!els.panel) return;
-    const bundled = (state.agents || []).some((agent) => agent.bundled && agent.installed);
-    els.panel.hidden = !bundled;
-    if (!bundled) return;
-    if (engine.data && !force) return;
+    if (engine.data && !force) return engine.data;
     try {
       engine.data = await get("/api/engine");
-      paintEngineProvider(engine.data);
     } catch (err) {
-      paintEngineState("unavailable", false);
+      engine.data = null;
+    }
+    return engine.data;
+  }
+
+  function engineModels(data) {
+    return (data?.models || []).map((name) => ({ value: name, name }));
+  }
+
+  /* The bundled engine reports no model list over ACP, so its picker is filled
+   * from the provider it is configured with. */
+  async function syncEngineModels() {
+    if (!bundledActive()) return;
+    const data = await loadEngine(true);
+    if (!data) return;
+    state.models = engineModels(data);
+    state.model = data.model || "";
+    paintModelPicker();
+  }
+
+  function paintModelSource() {
+    const strip = document.querySelector("#model-source");
+    const row = document.querySelector("#model-providers");
+    const keyRow = document.querySelector("#model-keyrow");
+    if (!strip || !row || !keyRow) return;
+    if (!bundledActive() || !engine.data) {
+      strip.hidden = true;
+      return;
+    }
+    const data = engine.data;
+    strip.hidden = false;
+    row.replaceChildren(...(data.providers || []).map((provider) => {
+      const chip = node("button", "msrc-chip");
+      chip.type = "button";
+      chip.textContent = provider.name;
+      chip.title = provider.detail || "";
+      chip.classList.toggle("is-on", provider.id === data.provider);
+      chip.addEventListener("click", () => chooseProvider(provider.id));
+      return chip;
+    }));
+    const chosen = (data.providers || []).find((provider) => provider.id === data.provider);
+    const needsKey = Boolean(chosen && chosen.needsKey && !data.hasKey);
+    keyRow.hidden = !needsKey;
+    const sub = document.querySelector("#model-sub");
+    if (sub) {
+      sub.textContent = needsKey
+        ? `Paste a ${chosen.name} key, then pick a model.`
+        : `Models served by ${chosen ? chosen.name : data.provider}.`;
     }
   }
 
-  async function engineProviderChanged() {
-    const els = engineEls();
-    const chosen = (engine.data?.providers || []).find((provider) => provider.id === els.provider.value);
-    if (chosen) els.base.value = chosen.base || "";
-    paintEngineFields(chosen);
-    paintEngineModels([]);
-    paintEngineState("checking", false);
+  async function chooseProvider(id) {
+    if (!engine.data || engine.data.provider === id) return;
     try {
-      const probe = await get(`/api/engine?provider=${encodeURIComponent(els.provider.value)}`);
-      const names = probe.models || [];
-      paintEngineModels(names);
-      if (!names.includes(els.model.value.trim())) els.model.value = names[0] || "";
-      paintEngineState((probe.models || []).length ? `${probe.models.length} models` : "no models", (probe.models || []).length > 0);
+      const data = await post("/api/engine", { provider: id, model: "" });
+      engine.data = data;
+      state.models = engineModels(data);
+      state.model = data.model || "";
+      paintModelPicker();
+      window.Excode?.setModelOptions?.(engineModels(data).map((item) => ({ id: item.value, name: item.name })),
+        `Models served by ${(data.providers || []).find((p) => p.id === data.provider)?.name || data.provider}.`);
+      paintModelSource();
     } catch (err) {
-      paintEngineState("unreachable", false);
-    }
-  }
-
-  async function saveEngine() {
-    const els = engineEls();
-    if (engine.busy) return;
-    engine.busy = true;
-    els.save.disabled = true;
-    paintEngineState("saving", false);
-    try {
-      const saved = await post("/api/engine", {
-        provider: els.provider.value,
-        model: els.model.value.trim(),
-        base: els.base.value.trim(),
-        apiKey: els.key.value.trim(),
-      });
-      engine.data = saved;
-      paintEngineProvider(saved);
-      paintEngineState(saved.restarted ? "saved · reconnecting" : "saved", true);
-      if (saved.restarted) {
-        state.active = null;
-        state.models = [];
-        paintStatus();
-        paintModelPicker();
-      }
-      window.Excode?.paintAgentRow?.();
-      toast(saved.restarted ? "Engine updated — reconnect the agent" : "Engine settings saved");
-    } catch (err) {
-      paintEngineState("save failed", false);
       toast(err.message, true);
-    } finally {
-      engine.busy = false;
-      els.save.disabled = false;
     }
   }
 
-  function wireEngine() {
-    const els = engineEls();
-    if (!els.panel) return;
-    els.provider?.addEventListener("change", engineProviderChanged);
-    els.base?.addEventListener("change", engineProviderChanged);
-    els.save?.addEventListener("click", saveEngine);
+  function wireModelSource() {
+    document.querySelector("#model-key")?.addEventListener("change", async (event) => {
+      const key = event.target.value.trim();
+      if (!key || !engine.data) return;
+      try {
+        engine.data = await post("/api/engine", {
+          provider: engine.data.provider,
+          model: engine.data.model,
+          apiKey: key,
+        });
+        event.target.value = "";
+        paintModelSource();
+        toast("Key saved");
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  }
+
+  function refreshEngine() {
+    return loadEngine(true).then((data) => {
+      if (data && bundledActive()) return syncEngineModels();
+      return null;
+    });
   }
 
   /* ── setup gate ────────────────────────────────────────────────────────── */
@@ -559,7 +526,7 @@
   }
 
   function adopt(agent, session) {
-    state.active = { id: agent.id, name: agent.name, icon: agent.icon || "" };
+    state.active = { id: agent.id, name: agent.name, icon: agent.icon || "", bundled: Boolean(agent.bundled) };
     localStorage.removeItem("excode-agent");
     localStorage.setItem("excode-agent-kind", "acp");
     const modelOption = (session.configOptions || []).find((option) => option.id === "model");
@@ -569,9 +536,11 @@
     state.seq = 0;
     paintStatus();
     window.Excode?.paintAgentRow?.();
+    window.Excode?.paintGreeting?.();
     paintModelPicker();
     paintRegistry(document.querySelector("#acp-list"));
     closeSheet();
+    if (agent.bundled) syncEngineModels().then(() => window.Excode?.paintGreeting?.());
     announce(session);
     window.Excode?.paintAttachState?.();
   }
@@ -643,19 +612,23 @@
     const current = state.models.find((option) => option.value === state.model);
     const button = node("button", "modelbtn");
     button.type = "button";
-    const mark = node("span", "modelbtn-mark");
-    mark.append(node("span", "acp-svg"));
+    const mark = node("span", "modelbtn-caret");
+    mark.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-chevron-down"/></svg>';
     const text = node("span", "modelbtn-text");
-    text.append(node("b", "", current ? current.name : "Agent default"));
-    text.append(node("small", "", current ? current.value : "managed by the agent"));
-    button.append(mark, text);
+    const name = current ? current.name : "Agent default";
+    text.append(node("b", "", name));
+    if (current && current.value !== name) text.append(node("small", "", current.value));
+    button.append(text, mark);
     button.addEventListener("click", () => {
-      window.Excode?.openModelSheet?.(models(), "Reported by the running agent.");
+      window.Excode?.openModelSheet?.(models(), state.active?.bundled
+        ? "Served by the engine provider on this device."
+        : "Reported by the running agent.");
     });
     host.append(button);
     if (window.Excode?.paintRunSheet && !document.querySelector("#sheet-run")?.hidden) {
       window.Excode.paintRunSheet();
     }
+    window.Excode?.paintComposerModel?.();
   }
 
   function models() {
@@ -663,6 +636,28 @@
   }
 
   async function setModel(id) {
+    if (bundledActive()) {
+      try {
+        const key = document.querySelector("#model-key")?.value.trim() || "";
+        const data = await post("/api/engine", {
+          provider: engine.data?.provider,
+          model: id,
+          apiKey: key,
+        });
+        if (data.error) throw new Error(data.error);
+        engine.data = data;
+        state.models = engineModels(data);
+        state.model = data.model || id;
+        paintModelPicker();
+        paintModelSource();
+        window.Excode?.paintGreeting?.();
+        window.Excode?.setModelOptions?.(engineModels(data).map((item) => ({ id: item.value, name: item.name })));
+        return true;
+      } catch (err) {
+        toast(err.message, true);
+        return false;
+      }
+    }
     const previous = state.model;
     state.model = id;
     const result = await post(API.model, { value: id });
@@ -672,6 +667,7 @@
       return false;
     }
     paintModelPicker();
+    window.Excode?.paintGreeting?.();
     return true;
   }
 
@@ -685,6 +681,7 @@
     paintModelPicker();
     paintRegistry(document.querySelector("#acp-list"));
     window.Excode?.paintAgentRow?.();
+    window.Excode?.paintGreeting?.();
     window.Excode?.paintAttachState?.();
   }
 
@@ -1192,7 +1189,7 @@
     if (!host) return;
     wireTabs();
     wireSetup();
-    wireEngine();
+    wireModelSource();
     paintStatus();
     try {
       await loadRegistry(false);
@@ -1201,19 +1198,22 @@
       state.installed = snapshot.installed || {};
       if (snapshot.active) {
         const engine = (state.agents || []).find((item) => item.bundled && item.id === snapshot.agentId);
+        localStorage.setItem("excode-agent-kind", "acp");
         state.active = {
           id: snapshot.agentId || snapshot.agent || "agent",
           name: snapshot.agent || "Agent",
           icon: engine ? ENGINE_MARK : "",
+          bundled: Boolean(engine),
         };
         const modelOption = (snapshot.configOptions || []).find((option) => option.id === "model");
         state.models = (modelOption && modelOption.options) || [];
         state.model = (modelOption && modelOption.currentValue) || "";
         paintStatus();
         paintModelPicker();
+        window.Excode?.paintGreeting?.();
+        if (engine) syncEngineModels().then(() => window.Excode?.paintGreeting?.());
       }
       paintRegistry(host);
-      loadEngine();
     } catch (err) {
       host.replaceChildren(node("div", "acp-note", `Registry unavailable: ${err.message}`));
     }
@@ -1227,12 +1227,14 @@
     models,
     icon: () => (state.active && state.active.icon) || "",
     model: () => state.model,
+    bundled: bundledActive,
     setModel,
     cancel,
     busy: () => state.busy,
     isActive: () => !!state.active,
     name: () => (state.active ? state.active.name : ""),
-    refreshEngine: () => loadEngine(true),
+    refreshEngine,
+    paintModelSource,
   };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

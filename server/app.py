@@ -636,13 +636,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, **acp.install(payload.get("id", ""))})
                 return
             if route == "/api/engine":
+                live = acp.MANAGER.active()
+                was_live = bool(live and live.agent.get("bundled"))
                 saved = engine.save(payload)
-                session = acp.MANAGER.active()
-                restarted = False
-                if session and session.agent.get("bundled"):
+                if was_live:
+                    agent_id = live.agent.get("id") or "exelyn"
                     acp.MANAGER.disconnect()
-                    restarted = True
-                self.send_json({"ok": True, "restarted": restarted, **saved})
+                    try:
+                        acp.MANAGER.connect(agent_id, WORKSPACE)
+                    except (ValueError, RuntimeError):
+                        pass
+                self.send_json({"ok": True, "restarted": was_live, **saved})
                 return
             if route == "/api/acp/prepare":
                 self.send_json({"ok": True, **acp.MANAGER.prepare(payload.get("id", ""), WORKSPACE)})

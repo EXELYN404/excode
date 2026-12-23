@@ -312,6 +312,7 @@
               <input type="file" id="attach-input" multiple hidden>
               <button class="cbtn" type="button" id="attach" aria-label="Attach files"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-plus"/></svg></button>
               <button class="modepill" type="button" id="mode">Agent <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-chevron-down"/></svg></button>
+              <button class="modelchip" type="button" id="composer-model" hidden></button>
               <span class="composer-spacer"></span>
               <button class="approvalbtn" type="button" id="approval" data-mode="normal" aria-label="Approval mode" title="Approval mode">
                 <span class="approval-dot"></span>
@@ -436,33 +437,6 @@
           <button type="button" class="seg-btn" data-tab="providers" role="tab" aria-selected="false">Providers</button>
         </div>
         <div id="pane-acp" role="tabpanel">
-          <div class="engine" id="engine-config" hidden>
-            <div class="engine-head">
-              <span class="engine-title">Engine settings</span>
-              <span class="engine-chip" id="engine-chip"></span>
-            </div>
-            <p class="engine-sub">Used by the bundled engine at start. Stored on this device.</p>
-            <label class="engine-field">
-              <span class="acp-model-label">Provider</span>
-              <select class="acp-select" id="engine-provider"></select>
-            </label>
-            <label class="engine-field">
-              <span class="acp-model-label">Model</span>
-              <input class="engine-input" id="engine-model" list="engine-models" placeholder="model id" autocomplete="off" spellcheck="false">
-              <datalist id="engine-models"></datalist>
-            </label>
-            <label class="engine-field" id="engine-base-field">
-              <span class="acp-model-label">Endpoint</span>
-              <input class="engine-input" id="engine-base" placeholder="https://…" autocomplete="off" spellcheck="false">
-            </label>
-            <label class="engine-field" id="engine-key-field">
-              <span class="acp-model-label">API key</span>
-              <input class="engine-input" id="engine-key" type="password" placeholder="stored on this device" autocomplete="off">
-            </label>
-            <div class="engine-actions">
-              <button class="engine-save" id="engine-save" type="button">Save</button>
-            </div>
-          </div>
           <div class="picklist" id="acp-list"></div>
         </div>
         <div id="pane-providers" role="tabpanel" hidden>
@@ -528,6 +502,12 @@
         <button class="headbtn" type="button" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-x"/></svg></button>
       </div>
       <div class="sheet-body">
+        <div class="msrc" id="model-source" hidden>
+          <div class="msrc-row" id="model-providers"></div>
+          <div class="msrc-key" id="model-keyrow" hidden>
+            <input class="engine-input" id="model-key" type="password" placeholder="Paste the provider API key" autocomplete="off">
+          </div>
+        </div>
         <input class="sheetsearch" id="model-search" type="search" placeholder="Search models" autocomplete="off">
         <div class="modellist" id="model-list"></div>
       </div>
