@@ -1,0 +1,171 @@
+package com.exelyn.excode.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.exelyn.excode.ui.app.ExcodeState
+import com.exelyn.excode.ui.theme.Excode
+import com.exelyn.excode.ui.theme.ExcodeShape
+import com.exelyn.excode.ui.theme.ExcodeType
+import com.exelyn.excode.ui.ux.Dot
+import com.exelyn.excode.ui.ux.Glyph
+
+/** Prompt box with the mode, model, approval and send controls of the validated design. */
+@Composable
+fun Composer(state: ExcodeState) {
+    var draft by remember { mutableStateOf("") }
+
+    fun submit() {
+        state.send(draft)
+        draft = ""
+    }
+
+    Box(Modifier.padding(10.dp).fillMaxWidth()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(Excode.base)
+                .border(1.dp, Excode.line, RoundedCornerShape(8.dp)),
+        ) {
+            BasicTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                textStyle = ExcodeType.body.copy(fontSize = 12.sp, lineHeight = 19.2.sp, color = Excode.fg),
+                cursorBrush = SolidColor(Excode.fg),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { submit() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 42.dp)
+                    .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 4.dp),
+                decorationBox = { inner ->
+                    if (draft.isEmpty()) {
+                        Text(
+                            "Ask about this workspace",
+                            style = ExcodeType.body.copy(fontSize = 12.sp, lineHeight = 19.2.sp),
+                            color = Color(0xFF6E6E6E),
+                        )
+                    }
+                    inner()
+                },
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)),
+                    contentAlignment = Alignment.Center,
+                ) { Glyph("plus", Excode.muted, 14).also { } }
+                ModePill(
+                    label = state.mode,
+                    onClick = { state.agentSheet = true },
+                )
+                ModelChip(state.model) { state.runSheet = true }
+                Box(Modifier.weight(1f))
+                ApprovalChip(state) { state.runSheet = true }
+                Box(
+                    Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).clickable { state.runSheet = true },
+                    contentAlignment = Alignment.Center,
+                ) { Glyph("sliders", Excode.muted, 14) }
+                Box(
+                    Modifier
+                        .size(24.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Excode.fg)
+                        .clickable { submit() },
+                    contentAlignment = Alignment.Center,
+                ) { Glyph("arrow-up", Excode.base, 14) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModePill(label: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .heightIn(min = 22.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .border(1.dp, Excode.line, RoundedCornerShape(percent = 50))
+            .clickable(onClick = onClick)
+            .padding(start = 8.dp, end = 7.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text(label, style = ExcodeType.action.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = Excode.muted)
+        Glyph("chevron-down", Excode.muted, 10)
+    }
+}
+
+@Composable
+private fun ModelChip(model: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .heightIn(min = 22.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .border(1.dp, Excode.line, RoundedCornerShape(percent = 50))
+            .clickable(onClick = onClick)
+            .padding(start = 8.dp, end = 7.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            model,
+            style = ExcodeType.monoText.copy(fontSize = 10.5.sp),
+            color = Excode.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ApprovalChip(state: ExcodeState, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .heightIn(min = 22.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Excode.raised)
+            .border(1.dp, Color(0xFF262626), RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Dot(Excode.green, 5.dp)
+        Text(
+            state.approval.label.uppercase(),
+            style = ExcodeType.monoText.copy(fontSize = 9.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = 0.5.sp),
+            color = Color(0xFFA8A8A8),
+        )
+    }
+}
