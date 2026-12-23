@@ -436,6 +436,33 @@
           <button type="button" class="seg-btn" data-tab="providers" role="tab" aria-selected="false">Providers</button>
         </div>
         <div id="pane-acp" role="tabpanel">
+          <div class="engine" id="engine-config" hidden>
+            <div class="engine-head">
+              <span class="engine-title">Engine settings</span>
+              <span class="engine-chip" id="engine-chip"></span>
+            </div>
+            <p class="engine-sub">Used by the bundled engine at start. Stored on this device.</p>
+            <label class="engine-field">
+              <span class="acp-model-label">Provider</span>
+              <select class="acp-select" id="engine-provider"></select>
+            </label>
+            <label class="engine-field">
+              <span class="acp-model-label">Model</span>
+              <input class="engine-input" id="engine-model" list="engine-models" placeholder="model id" autocomplete="off" spellcheck="false">
+              <datalist id="engine-models"></datalist>
+            </label>
+            <label class="engine-field" id="engine-base-field">
+              <span class="acp-model-label">Endpoint</span>
+              <input class="engine-input" id="engine-base" placeholder="https://…" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="engine-field" id="engine-key-field">
+              <span class="acp-model-label">API key</span>
+              <input class="engine-input" id="engine-key" type="password" placeholder="stored on this device" autocomplete="off">
+            </label>
+            <div class="engine-actions">
+              <button class="engine-save" id="engine-save" type="button">Save</button>
+            </div>
+          </div>
           <div class="picklist" id="acp-list"></div>
         </div>
         <div id="pane-providers" role="tabpanel" hidden>

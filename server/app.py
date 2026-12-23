@@ -34,6 +34,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import acp  # noqa: E402  (local module next to this file)
+import engine  # noqa: E402
 
 PREVIEW_DIR = Path(__file__).resolve().parent.parent / "preview"
 WORKSPACE = Path(os.environ.get("EXCODE_WORKSPACE", "/tmp/excode-workspace")).resolve()
@@ -454,6 +455,10 @@ class Handler(BaseHTTPRequestHandler):
                     acp.load_registry(force=True)
                 self.send_json({"platform": acp.platform_tag(), "agents": acp.catalog()})
                 return
+            if route == "/api/engine":
+                asked = (query.get("provider", [""])[0] or "").strip()
+                self.send_json(engine.probe(asked) if asked else engine.describe())
+                return
             if route == "/api/acp/events":
                 session = acp.MANAGER.active()
                 since = int(query.get("since", ["0"])[0] or 0)
@@ -629,6 +634,15 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if route == "/api/acp/install":
                 self.send_json({"ok": True, **acp.install(payload.get("id", ""))})
+                return
+            if route == "/api/engine":
+                saved = engine.save(payload)
+                session = acp.MANAGER.active()
+                restarted = False
+                if session and session.agent.get("bundled"):
+                    acp.MANAGER.disconnect()
+                    restarted = True
+                self.send_json({"ok": True, "restarted": restarted, **saved})
                 return
             if route == "/api/acp/prepare":
                 self.send_json({"ok": True, **acp.MANAGER.prepare(payload.get("id", ""), WORKSPACE)})

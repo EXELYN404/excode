@@ -27,6 +27,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import engine
+
 REGISTRY_URL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
 STATE_DIR = Path(os.environ.get("EXCODE_HOME", Path.home() / ".excode"))
 AGENTS_DIR = STATE_DIR / "agents"
@@ -594,6 +596,8 @@ class Session:
             "TERM": "xterm-256color",
             "LANG": "C.UTF-8",
         })
+        if self.agent.get("bundled"):
+            env.update(engine.env())
         env.update({str(k): str(v) for k, v in (self.agent.get("env") or {}).items()})
         self.emit({"type": "status", "state": "starting", "detail": f"{cmd} {' '.join(args)}".strip()})
         self.proc = subprocess.Popen(
@@ -830,6 +834,7 @@ class Manager:
                     "name": entry.get("name", agent_id),
                     "cmd": state["cmd"],
                     "args": state.get("args", []),
+                    "bundled": agent_id == BUNDLED_ENGINE["id"],
                 }, cwd)
                 self.session = session
                 info = session.start(create=False)

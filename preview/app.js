@@ -2070,6 +2070,7 @@ $("#run-menu").addEventListener("click", () => {
 $("#run-agent").addEventListener("click", () => {
   $("#sheet-run").hidden = true;
   $("#sheet-agent").hidden = false;
+  window.ExcodeAcp?.refreshEngine?.();
 });
 
 $("#approval")?.addEventListener("click", cycleApproval);

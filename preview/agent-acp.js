@@ -263,6 +263,145 @@
     return state.agents;
   }
 
+  /* ── engine settings ───────────────────────────────────────────────────── */
+
+  const engine = { data: null, busy: false };
+
+  function engineEls() {
+    return {
+      panel: document.querySelector("#engine-config"),
+      provider: document.querySelector("#engine-provider"),
+      model: document.querySelector("#engine-model"),
+      models: document.querySelector("#engine-models"),
+      base: document.querySelector("#engine-base"),
+      key: document.querySelector("#engine-key"),
+      save: document.querySelector("#engine-save"),
+      chip: document.querySelector("#engine-chip"),
+    };
+  }
+
+  function paintEngineState(text, live) {
+    const chip = document.querySelector("#engine-chip");
+    if (!chip) return;
+    chip.textContent = text || "";
+    chip.hidden = !text;
+    chip.classList.toggle("is-live", Boolean(live));
+  }
+
+  function keyFieldVisible(provider) {
+    return Boolean(provider && (provider.needsKey || provider.id === "custom"));
+  }
+
+  function paintEngineFields(provider) {
+    document.querySelector("#engine-base-field").hidden = !provider || provider.id !== "custom";
+    document.querySelector("#engine-key-field").hidden = !keyFieldVisible(provider);
+  }
+
+  function paintEngineModels(names) {
+    const list = document.querySelector("#engine-models");
+    if (!list) return;
+    list.replaceChildren(...(names || []).map((name) => {
+      const option = document.createElement("option");
+      option.value = name;
+      return option;
+    }));
+  }
+
+  function paintEngineProvider(data) {
+    const els = engineEls();
+    if (!els.provider) return;
+    els.provider.replaceChildren(...(data.providers || []).map((provider) => {
+      const option = document.createElement("option");
+      option.value = provider.id;
+      option.textContent = provider.name;
+      option.title = provider.detail || "";
+      return option;
+    }));
+    els.provider.value = data.provider;
+    els.model.value = data.model || "";
+    els.base.value = data.base || "";
+    const chosen = (data.providers || []).find((provider) => provider.id === data.provider);
+    els.key.value = "";
+    els.key.placeholder = data.hasKey ? "stored on this device · leave blank to keep" : "paste the key";
+    paintEngineFields(chosen);
+    paintEngineModels(data.models);
+    paintEngineState(data.hasKey ? "key stored" : "", Boolean(data.hasKey));
+  }
+
+  async function loadEngine(force) {
+    const els = engineEls();
+    if (!els.panel) return;
+    const bundled = (state.agents || []).some((agent) => agent.bundled && agent.installed);
+    els.panel.hidden = !bundled;
+    if (!bundled) return;
+    if (engine.data && !force) return;
+    try {
+      engine.data = await get("/api/engine");
+      paintEngineProvider(engine.data);
+    } catch (err) {
+      paintEngineState("unavailable", false);
+    }
+  }
+
+  async function engineProviderChanged() {
+    const els = engineEls();
+    const chosen = (engine.data?.providers || []).find((provider) => provider.id === els.provider.value);
+    if (chosen) els.base.value = chosen.base || "";
+    paintEngineFields(chosen);
+    paintEngineModels([]);
+    paintEngineState("checking", false);
+    try {
+      const probe = await get(`/api/engine?provider=${encodeURIComponent(els.provider.value)}`);
+      const names = probe.models || [];
+      paintEngineModels(names);
+      if (!names.includes(els.model.value.trim())) els.model.value = names[0] || "";
+      paintEngineState((probe.models || []).length ? `${probe.models.length} models` : "no models", (probe.models || []).length > 0);
+    } catch (err) {
+      paintEngineState("unreachable", false);
+    }
+  }
+
+  async function saveEngine() {
+    const els = engineEls();
+    if (engine.busy) return;
+    engine.busy = true;
+    els.save.disabled = true;
+    paintEngineState("saving", false);
+    try {
+      const saved = await post("/api/engine", {
+        provider: els.provider.value,
+        model: els.model.value.trim(),
+        base: els.base.value.trim(),
+        apiKey: els.key.value.trim(),
+      });
+      engine.data = saved;
+      paintEngineProvider(saved);
+      paintEngineState(saved.restarted ? "saved · reconnecting" : "saved", true);
+      if (saved.restarted) {
+        state.active = null;
+        state.models = [];
+        paintStatus();
+        paintModelPicker();
+      }
+      window.Excode?.paintAgentRow?.();
+      toast(saved.restarted ? "Engine updated — reconnect the agent" : "Engine settings saved");
+    } catch (err) {
+      paintEngineState("save failed", false);
+      toast(err.message, true);
+    } finally {
+      engine.busy = false;
+      els.save.disabled = false;
+    }
+  }
+
+  function wireEngine() {
+    const els = engineEls();
+    if (!els.panel) return;
+    els.provider?.addEventListener("change", engineProviderChanged);
+    els.base?.addEventListener("change", engineProviderChanged);
+    els.save?.addEventListener("click", saveEngine);
+  }
+
   /* ── setup gate ────────────────────────────────────────────────────────── */
 
   function setupEls() {
@@ -1053,6 +1192,7 @@
     if (!host) return;
     wireTabs();
     wireSetup();
+    wireEngine();
     paintStatus();
     try {
       await loadRegistry(false);
@@ -1073,6 +1213,7 @@
         paintModelPicker();
       }
       paintRegistry(host);
+      loadEngine();
     } catch (err) {
       host.replaceChildren(node("div", "acp-note", `Registry unavailable: ${err.message}`));
     }
@@ -1091,6 +1232,7 @@
     busy: () => state.busy,
     isActive: () => !!state.active,
     name: () => (state.active ? state.active.name : ""),
+    refreshEngine: () => loadEngine(true),
   };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
