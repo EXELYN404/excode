@@ -30,6 +30,8 @@ SCREENS = {
     # workspace panes
     "workspace-home": ("Workspace", "Home: greeting, composer, agent state"),
     "home-attachments": ("Workspace", "Composer with attached files"),
+    "home-thread": ("Workspace", "Thread: user turn and agent answer"),
+    "home-ask": ("Workspace", "Composer in Ask mode"),
     "workspace-explorer": ("Workspace", "Explorer: lazy directory tree"),
     "workspace-editor": ("Workspace", "Editor: Lyn syntax, gutter, tabs"),
     "workspace-editor-completions": ("Workspace", "Editor: Lyn completion card"),
@@ -37,6 +39,7 @@ SCREENS = {
     "workspace-agent": ("Workspace", "Agent: conversation and diff review"),
     # sheets
     "sheet-agent": ("Sheets", "Agent switcher: ACP agents and providers"),
+    "sheet-agent-providers": ("Sheets", "Agent switcher: transport templates and providers"),
     "sheet-run": ("Sheets", "Model and agent for this chat"),
     "sheet-model": ("Sheets", "Model picker: local engine and provider models"),
     "sheet-folder": ("Sheets", "Project folder: local workspace"),
@@ -50,19 +53,18 @@ SCREENS = {
     "drawer-sessions": ("Overlays", "Sessions drawer"),
     # settings
     "settings": ("Settings", "Index"),
-    "settings-general": ("Settings", "General: startup, sessions, updates"),
-    "settings-appearance": ("Settings", "Appearance: theme, density, type"),
-    "settings-editor": ("Settings", "Editor: type, gutter, wrapping, completion"),
-    "settings-snippets": ("Settings", "Lyn snippets: bundled templates"),
-    "settings-shell": ("Settings", "Exelyn Shell: pty, shell, integration"),
-    "settings-agent": ("Settings", "Agent: providers, keys, approval"),
-    "settings-presets": ("Settings", "Agent presets: one-tap templates"),
-    "settings-prompts": ("Settings", "Prompts: agent, ask and plan"),
-    "settings-userspace": ("Settings", "Userspace: packages and toolchain"),
-    "settings-storage": ("Settings", "Storage: workspace and cache"),
+    "settings-display": ("Settings", "Display: scale, type, rhythm"),
+    "settings-editor": ("Settings", "Editor: Lyn language and behaviour"),
+    "settings-shell": ("Settings", "Exelyn Shell: terminal and extra keys"),
+    "settings-agent": ("Settings", "Agent: transport, model, attachments"),
+    "settings-toolchain": ("Settings", "Toolchain: userspace, compiler, packages"),
     "settings-about": ("Settings", "About: version, engine, support"),
 }
 ORDER = list(SCREENS)
+
+# The gallery hosts the reference design and the parity page as well, so a review
+# link keeps working across rebuilds.
+LINKS = {"mock": "design/web-mock", "compare": "design/parity"}
 
 
 def commit():
@@ -210,6 +212,8 @@ def main():
         source = os.path.join(FONTS, face)
         if os.path.exists(source):
             shutil.copy2(source, os.path.join(OUT, "fonts"))
+    for name, source in LINKS.items():
+        os.symlink(os.path.join(ROOT, source), os.path.join(OUT, name))
     open(os.path.join(OUT, "index.html"), "w").write(html(rows))
     open(os.path.join(OUT, "manifest.json"), "w").write(
         json.dumps({"commit": commit(), "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

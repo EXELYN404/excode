@@ -6,6 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,18 +28,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.exelyn.excode.R
 import com.exelyn.excode.ui.app.ExcodeState
 import com.exelyn.excode.ui.app.Message
 import com.exelyn.excode.ui.theme.Excode
 import com.exelyn.excode.ui.theme.ExcodeType
 import com.exelyn.excode.ui.ux.Glyph
-import java.time.LocalTime
+import com.exelyn.excode.ui.env.exImage
+import com.exelyn.excode.ui.env.LocalEnv
 
 @Composable
 fun HomePane(state: ExcodeState) {
@@ -79,13 +82,13 @@ private fun HomeHero(state: ExcodeState) {
             modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
         ) {
             Image(
-                painter = painterResource(R.drawable.excode_wordmark),
+                painter = exImage("excode_wordmark"),
                 contentDescription = "Excode",
                 modifier = Modifier.widthIn(max = 128.dp).height(33.dp),
             )
-            Text(greeting(), style = ExcodeType.greet, color = Excode.fg)
+            Text(greeting(LocalEnv.current.hour(), LocalEnv.current.dayOfYear()), style = ExcodeType.greet, color = Excode.fg)
             Text(
-                "${state.agent.name} on ${state.model}. Describe the change you want.",
+                heroSubtitle(state),
                 style = ExcodeType.body,
                 color = Excode.muted,
                 textAlign = TextAlign.Center,
@@ -167,40 +170,74 @@ private fun HomeAction(icon: String, label: String, primary: Boolean, modifier: 
 
 @Composable
 private fun ThreadRow(message: Message) {
-    when (message.role) {
-        Message.Role.User -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+    val user = message.role == Message.Role.User
+    val system = message.role == Message.Role.System
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 22.dp)
+            .then(
+                if (user) Modifier.clip(shape).background(Color(0xFF101010)).border(1.dp, Color(0xFF1E1E1E), shape)
+                else Modifier,
+            ),
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (user) Box(Modifier.width(2.dp).height(IntrinsicSize.Min).fillMaxHeight().background(Color(0xFF343434)))
+        Column(
+            Modifier
+                .weight(1f)
+                .then(if (user) Modifier.padding(start = 12.dp, end = 13.dp, top = 10.dp, bottom = 10.dp) else Modifier),
+        ) {
+            Text(
+                when (message.role) {
+                    Message.Role.User -> "You"
+                    Message.Role.Agent -> "Assistant"
+                    Message.Role.System -> "System"
+                },
+                style = ExcodeType.monoText.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.7.sp,
+                ),
+                color = if (user) Color(0xFF9C9C9C) else Excode.subtle,
+                modifier = Modifier.padding(bottom = 5.dp),
+            )
             Text(
                 message.text,
-                style = ExcodeType.body.copy(color = Excode.fg),
-                modifier = Modifier
-                    .widthIn(max = 300.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0x14FFFFFF))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                style = ExcodeType.body.copy(
+                    fontSize = if (system) 12.sp else 13.5.sp,
+                    lineHeight = if (system) 20.sp else 22.7.sp,
+                ),
+                color = if (system) Excode.subtle else Excode.fg,
             )
         }
-
-        Message.Role.Agent -> Text(message.text, style = ExcodeType.body, color = Excode.fg)
-
-        Message.Role.System -> Text(
-            message.text,
-            style = ExcodeType.bodySmall,
-            color = Excode.subtle,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0x0AFFFFFF))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-        )
     }
 }
 
-internal fun greeting(now: LocalTime = LocalTime.now()): String {
-    val hour = now.hour
-    return when {
-        hour in 5..11 -> "Good morning"
-        hour in 12..16 -> "Good afternoon"
-        hour in 17..21 -> "Good evening"
-        else -> "Working late"
-    }
+private val GREET = mapOf(
+    "morning" to listOf("Good morning", "Morning", "Early start"),
+    "afternoon" to listOf("Good afternoon", "Afternoon", "Back at it"),
+    "evening" to listOf("Good evening", "Evening", "Ready when you are"),
+    "night" to listOf("Working late", "Still up", "Quiet hours"),
+)
+
+private fun bucket(hour: Int): String = when {
+    hour in 5..10 -> "morning"
+    hour in 11..16 -> "afternoon"
+    hour in 17..21 -> "evening"
+    else -> "night"
+}
+
+/** Time says hello, state says what to do next. Stable for the hour, so no flicker. */
+internal fun greeting(hour: Int, day: Int = 0): String {
+    val lines = GREET.getValue(bucket(hour))
+    return lines[(day + hour) % lines.size]
+}
+
+private fun heroSubtitle(state: ExcodeState): String = when {
+    !state.agent.ready -> "Connect an agent once, then describe the change you want. Everything runs on this device."
+    state.messages.isNotEmpty() -> "Your last session is saved. Start a new turn, or reopen it from the chat tab."
+    state.agent.name == "Exelyn Agent" -> "${state.agent.name} on ${state.model}. Describe the change you want."
+    else -> "Workspace, Exelyn Shell and your agent run on this device."
 }

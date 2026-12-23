@@ -38,7 +38,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.exelyn.excode.core.CoreBridge
 import com.exelyn.excode.ui.explorer.FileTypeIcon
 import com.exelyn.excode.ui.shell.Hairline
 import com.exelyn.excode.ui.shell.KeyToken
@@ -69,7 +68,6 @@ private val starter = """
 
 @Composable
 fun EditorPane(
-    core: CoreBridge,
     onKeySink: ((KeyToken) -> Unit) -> Unit,
     completionsPinned: Boolean = false,
 ) {
@@ -85,6 +83,17 @@ fun EditorPane(
     var active by remember { mutableStateOf(0) }
     val focus = remember { FocusRequester() }
     var completions by remember { mutableStateOf(LynCompletions.snippets.take(0)) }
+
+    if (docs.value.isEmpty()) {
+        Box(Modifier.fillMaxSize().background(Excode.editor)) {
+            Text(
+                "Select a file in the explorer.",
+                style = ExcodeType.code.copy(fontSize = 12.sp, color = Excode.subtle),
+                modifier = Modifier.padding(start = 16.dp, top = 14.dp),
+            )
+        }
+        return
+    }
 
     val doc = docs.value[active]
 
@@ -134,10 +143,8 @@ fun EditorPane(
             dirty = docs.value.map { it.dirty },
             onSelect = { active = it },
             onClose = { index ->
-                if (docs.value.size > 1) {
-                    docs.value = docs.value.toMutableList().also { it.removeAt(index) }
-                    active = active.coerceAtMost(docs.value.lastIndex)
-                }
+                docs.value = docs.value.toMutableList().also { it.removeAt(index) }
+                active = active.coerceAtMost(docs.value.lastIndex.coerceAtLeast(0))
             },
         )
         Row(Modifier.weight(1f).fillMaxWidth()) {

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.exelyn.excode.ui.app.Approval
 import com.exelyn.excode.ui.app.ExcodeState
 import com.exelyn.excode.ui.theme.Excode
 import com.exelyn.excode.ui.theme.ExcodeShape
@@ -120,12 +121,13 @@ fun Composer(state: ExcodeState) {
                     contentAlignment = Alignment.Center,
                 ) { Glyph("plus", Excode.muted, 14) }
                 ModePill(
-                    label = state.mode,
-                    onClick = { state.agentSheet = true },
+                    label = modeLabel(state),
+                    on = state.mode == "ask",
+                    onClick = { state.cycleMode() },
                 )
                 ModelChip(state.model) { state.sheet = com.exelyn.excode.ui.app.SheetId.Model }
                 Box(Modifier.weight(1f))
-                ApprovalChip(state) { state.runSheet = true }
+                ApprovalChip(state) { state.cycleApproval() }
                 Box(
                     Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).clickable { state.runSheet = true },
                     contentAlignment = Alignment.Center,
@@ -144,19 +146,31 @@ fun Composer(state: ExcodeState) {
 }
 
 @Composable
-private fun ModePill(label: String, onClick: () -> Unit) {
+private fun modeLabel(state: ExcodeState): String {
+    if (state.mode != "ask") return "Agent"
+    val model = state.model.substringBefore(":latest")
+    return if (model.isBlank()) "Ask" else "Ask \u00B7 $model"
+}
+
+@Composable
+private fun ModePill(label: String, on: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
             .heightIn(min = 22.dp)
             .clip(RoundedCornerShape(percent = 50))
+            .background(if (on) Excode.raised else Color.Transparent)
             .border(1.dp, Excode.line, RoundedCornerShape(percent = 50))
             .clickable(onClick = onClick)
             .padding(start = 8.dp, end = 7.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Text(label, style = ExcodeType.action.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = Excode.muted)
-        Glyph("chevron-down", Excode.muted, 10)
+        Text(
+            label,
+            style = ExcodeType.action.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, fontSize = 12.sp),
+            color = if (on) Excode.fg else Excode.muted,
+        )
+        Glyph("chevron-down", if (on) Excode.fg else Excode.muted, 10)
     }
 }
 
@@ -183,22 +197,27 @@ private fun ModelChip(model: String, onClick: () -> Unit) {
 
 @Composable
 private fun ApprovalChip(state: ExcodeState, onClick: () -> Unit) {
+    val (dot, line, text) = when (state.approval) {
+        Approval.Manual -> Triple(Color(0xFFDFAE6B), Color(0xFF3A2F22), Color(0xFFDFAE6B))
+        Approval.Auto -> Triple(Color(0xFF77D29A), Color(0xFF233A2B), Color(0xFF77D29A))
+        Approval.Normal -> Triple(Color(0xFF8A8A8A), Color(0xFF262626), Color(0xFFA8A8A8))
+    }
     Row(
         Modifier
             .heightIn(min = 22.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(Excode.raised)
-            .border(1.dp, Color(0xFF262626), RoundedCornerShape(6.dp))
+            .background(Color(0xFF101010))
+            .border(1.dp, line, RoundedCornerShape(6.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Dot(Excode.green, 5.dp)
+        Dot(dot, 5.dp)
         Text(
-            state.approval.label.uppercase(),
+            state.approval.label,
             style = ExcodeType.monoText.copy(fontSize = 9.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = 0.5.sp),
-            color = Color(0xFFA8A8A8),
+            color = text,
         )
     }
 }

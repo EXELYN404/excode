@@ -6,9 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.runtime.CompositionLocalProvider
 import com.exelyn.excode.core.AgentConfigStore
 import com.exelyn.excode.core.CoreBridge
 import com.exelyn.excode.core.SecureStore
+import com.exelyn.excode.platform.AndroidEnv
+import com.exelyn.excode.ui.env.LocalEnv
 import com.exelyn.excode.ui.app.ExcodeState
 import com.exelyn.excode.ui.app.Pane
 import com.exelyn.excode.ui.app.SheetId
@@ -46,11 +49,13 @@ class ScreenShots {
         AgentConfigStore(compose.activity, SecureStore(compose.activity, plainEnvelope()))
     }
 
+    private val env by lazy { AndroidEnv(compose.activity, core, agents, BuildConfig.VERSION_NAME) }
+
     /* ── first run ─────────────────────────────────────────────────────────── */
 
     @Test
     fun welcome() = render("welcome") {
-        WelcomeScreen(
+        CompositionLocalProvider(LocalEnv provides env) { WelcomeScreen(
             folder = "~/excode",
             version = BuildConfig.VERSION_NAME,
             onGitHub = {},
@@ -58,19 +63,23 @@ class ScreenShots {
             onNewProject = {},
             onConnectAgent = {},
             onSkip = {},
-        )
+        ) }
     }
 
     @Test
     fun connectTemplate() = render("connect-template") {
-        ConnectScreen(state = ExcodeState(compose.activity), onBack = {}, onDone = {})
+        CompositionLocalProvider(LocalEnv provides env) {
+            ConnectScreen(state = ExcodeState(env.prefs), onBack = {}, onDone = {})
+        }
     }
 
     @Test
     fun connectProvider() = render("connect-provider") {
-        val state = ExcodeState(compose.activity)
+        val state = ExcodeState(env.prefs)
         state.step = 2
-        ConnectScreen(state = state, onBack = {}, onDone = {})
+        CompositionLocalProvider(LocalEnv provides env) {
+            ConnectScreen(state = state, onBack = {}, onDone = {})
+        }
     }
 
     /* ── workspace panes ───────────────────────────────────────────────────── */
@@ -82,6 +91,28 @@ class ScreenShots {
     fun homeAttachments() = workspace("home-attachments") {
         attach("src/main.lyn")
         attach("core/pty.lyn")
+    }
+
+    @Test
+    fun homeThread() = workspace("home-thread") {
+        mode = "agent"
+        messages += com.exelyn.excode.ui.app.Message(
+            com.exelyn.excode.ui.app.Message.Role.User,
+            "Wire the pty bridge into the Lyn core and size it from the terminal.",
+        )
+        messages += com.exelyn.excode.ui.app.Message(
+            com.exelyn.excode.ui.app.Message.Role.Agent,
+            "Opened core/pty.lyn. The bridge reads the master fd in 4 KiB chunks and emits each \nread back to the pane, so resizing the window only sets the winsize ioctl.",
+        )
+    }
+
+    @Test
+    fun homeAsk() = workspace("home-ask") {
+        mode = "ask"
+        messages += com.exelyn.excode.ui.app.Message(
+            com.exelyn.excode.ui.app.Message.Role.User,
+            "Which files define the Lyn snippet index?",
+        )
     }
 
     @Test
@@ -106,6 +137,9 @@ class ScreenShots {
 
     @Test
     fun agentSheet() = workspace("sheet-agent") { agentSheet = true }
+
+    @Test
+    fun agentProviders() = workspace("sheet-agent-providers") { agentSheet = true; agentTab = 1 }
 
     @Test
     fun runSheet() = workspace("sheet-run") { runSheet = true }
@@ -154,16 +188,10 @@ class ScreenShots {
     fun settingsIndex() = settings("settings", null)
 
     @Test
-    fun settingsGeneral() = settings("settings-general", SettingsPage.General)
-
-    @Test
-    fun settingsAppearance() = settings("settings-appearance", SettingsPage.Appearance)
+    fun settingsDisplay() = settings("settings-display", SettingsPage.Display)
 
     @Test
     fun settingsEditor() = settings("settings-editor", SettingsPage.Editor)
-
-    @Test
-    fun settingsSnippets() = settings("settings-snippets", SettingsPage.Snippets)
 
     @Test
     fun settingsShell() = settings("settings-shell", SettingsPage.Shell)
@@ -172,16 +200,7 @@ class ScreenShots {
     fun settingsAgent() = settings("settings-agent", SettingsPage.Agent)
 
     @Test
-    fun settingsPresets() = settings("settings-presets", SettingsPage.Presets)
-
-    @Test
-    fun settingsPrompts() = settings("settings-prompts", SettingsPage.Prompts)
-
-    @Test
-    fun settingsUserspace() = settings("settings-userspace", SettingsPage.Userspace)
-
-    @Test
-    fun settingsStorage() = settings("settings-storage", SettingsPage.Storage)
+    fun settingsToolchain() = settings("settings-toolchain", SettingsPage.Toolchain)
 
     @Test
     fun settingsAbout() = settings("settings-about", SettingsPage.About)
@@ -189,9 +208,11 @@ class ScreenShots {
     /* ── harness ──────────────────────────────────────────────────────────── */
 
     private fun workspace(name: String, configure: ExcodeState.() -> Unit = {}) = render(name) {
-        val state = ExcodeState(compose.activity)
+        val state = ExcodeState(env.prefs)
         state.configure()
-        WorkspaceScreen(state = state, core = core, agents = agents)
+        CompositionLocalProvider(LocalEnv provides env) {
+            WorkspaceScreen(state = state)
+        }
     }
 
     private fun settings(name: String, page: SettingsPage?) = workspace(name) {

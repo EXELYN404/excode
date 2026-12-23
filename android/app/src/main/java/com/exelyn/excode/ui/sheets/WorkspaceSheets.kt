@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -26,6 +27,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import com.exelyn.excode.ui.models.LocalModelCatalog
+import com.exelyn.excode.ui.models.LocalModelsSection
+import com.exelyn.excode.ui.models.QuantState
+import com.exelyn.excode.ui.app.Provider
 import com.exelyn.excode.ui.app.ExcodeState
 import com.exelyn.excode.ui.app.SheetId
 import com.exelyn.excode.ui.explorer.FileTypeIcon
@@ -33,6 +43,8 @@ import com.exelyn.excode.ui.theme.Excode
 import com.exelyn.excode.ui.theme.ExcodeType
 import com.exelyn.excode.ui.ux.Glyph
 import com.exelyn.excode.ui.ux.Hairline
+
+private val Provider.needsKey: Boolean get() = keyLabel == "API Key"
 
 /** Account, project context and pickers that hang off the title bar and home pane. */
 @Composable
@@ -76,8 +88,32 @@ fun GithubSheet(state: ExcodeState) {
             }
         }
 
+        Text(
+            "Open github.com/login/device on any browser",
+            style = ExcodeType.bodySmall,
+            color = Excode.muted,
+        )
+        GhostAction("Open github.com/login/device") { state.sheet = SheetId.Repo }
+        var checking by remember { mutableStateOf(false) }
+        if (checking) {
+            Text(
+                "If the browser already finished, press Check again and Excode will test the agent directly.",
+                style = ExcodeType.caption,
+                color = Color(0xFF777777),
+            )
+        }
+        GhostAction(if (checking) "Checking…" else "Check again") { checking = true }
+        GhostAction("Try again") { checking = true }
+
         PrimaryAction("Continue with GitHub") { state.sheet = SheetId.Repo }
         GhostAction(if (tokenOpen) "Hide token field" else "Use an access token instead") { tokenOpen = !tokenOpen }
+
+        Hairline()
+        GhostAction("Sign out") { tokenOpen = false }
+        GhostAction("Sign out and clear this device") {
+            tokenOpen = false
+            state.repo = ""
+        }
 
         if (tokenOpen) {
             Row(
@@ -114,9 +150,17 @@ fun RepoSheet(state: ExcodeState) {
     ) {
         if (repo == null) {
             SearchField(query, "Search repositories") { query = it }
-            ExcodeState.repos
+            val hits = ExcodeState.repos
                 .filter { query.isBlank() || it.name.contains(query, true) || it.owner.contains(query, true) }
-                .forEach { item ->
+            if (hits.isEmpty()) {
+                Text(
+                    "No repository matches that search.",
+                    style = ExcodeType.bodySmall,
+                    color = Color(0xFF777777),
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            }
+            hits.forEach { item ->
                     RepoRow(
                         owner = item.owner,
                         name = item.name,
@@ -125,6 +169,16 @@ fun RepoSheet(state: ExcodeState) {
                         onClick = { branchFor = item.name },
                     )
                 }
+            PrimaryAction("Choose repository") {
+                val first = ExcodeState.repos.firstOrNull()
+                if (first != null) branchFor = first.name
+            }
+            Text(
+                "Preview build · sample repositories. Signing in on the device build lists your own repos.",
+                style = ExcodeType.caption,
+                color = Color(0xFF777777),
+                modifier = Modifier.padding(top = 8.dp),
+            )
             Text(
                 "Shallow clone · depth 1. Commits go to a new branch, then a pull request.",
                 style = ExcodeType.caption,
@@ -133,7 +187,17 @@ fun RepoSheet(state: ExcodeState) {
             )
         } else {
             GhostAction("← Back to repositories") { branchFor = null }
-            repo.branches.forEach { name ->
+            SearchField(query, "Search branches") { query = it }
+            val branches = repo.branches.filter { query.isBlank() || it.contains(query, true) }
+            if (branches.isEmpty()) {
+                Text(
+                    "No branch matches that search.",
+                    style = ExcodeType.bodySmall,
+                    color = Color(0xFF777777),
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            }
+            branches.forEach { name ->
                 RepoRow(
                     owner = repo.owner,
                     name = name,
@@ -161,85 +225,249 @@ fun RepoSheet(state: ExcodeState) {
 @Composable
 fun ModelSheet(state: ExcodeState) {
     var query by remember { mutableStateOf("") }
-    val models = (state.models + ExcodeState.providers.flatMap { it.models }).distinct()
+    val scope = rememberCoroutineScope()
+    val models = (LocalModelCatalog.models.map { it.id } + state.models + ExcodeState.providers.flatMap { it.models }).distinct()
+
+    val engineProviders = remember {
+        listOf(Provider("exelyn", "Exelyn engine", "", "", emptyList())) + ExcodeState.providers.filter { !it.local } + Provider("ollama", "Ollama", "", "", emptyList())
+    }
+    val chosen = engineProviders.firstOrNull { it.id == state.engineProvider } ?: engineProviders.first()
+    val needsKey = chosen.needsKey && !state.engineHasKey
 
     Sheet(
         eyebrow = "MODEL",
         title = "Choose a model",
-        subtitle = "Reported by the running agent.",
+        subtitle = if (needsKey) {
+            "Paste a ${chosen.label} key, then pick a model."
+        } else {
+            "Models served by ${chosen.label}."
+        },
         onClose = { state.sheet = null },
     ) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0x06FFFFFF)).padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(Modifier.size(26.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x14FFFFFF)), contentAlignment = Alignment.Center) {
-                Glyph("cpu", Excode.fg, 14)
-            }
-            Column(Modifier.weight(1f)) {
-                Text("On this device", style = ExcodeType.action, color = Excode.fg)
-                Text("${state.models.size} model loaded by the engine", style = ExcodeType.caption, color = Color(0xFF777777))
+        LocalModelsSection(
+            models = LocalModelCatalog.models,
+            usedMb = LocalModelCatalog.installedMb(),
+            onInstall = { _, variant ->
+                variant.state = QuantState.Downloading
+                variant.progress = 0f
+                scope.launch {
+                    while (variant.progress < 1f && variant.state == QuantState.Downloading) {
+                        delay(120)
+                        variant.progress = (variant.progress + 0.04f).coerceAtMost(1f)
+                    }
+                    if (variant.state == QuantState.Downloading) {
+                        variant.state = QuantState.Verifying
+                        delay(600)
+                        variant.state = QuantState.Installed
+                    }
+                }
+            },
+            onRun = { model, variant ->
+                LocalModelCatalog.models.forEach { other ->
+                    other.quants.forEach { q -> if (q.state == QuantState.Running) q.state = QuantState.Installed }
+                }
+                variant.state = QuantState.Running
+                state.selectModel(model.id)
+            },
+            onStop = { _, variant -> variant.state = QuantState.Installed },
+            onRemove = { _, variant ->
+                variant.state = QuantState.Missing
+                variant.progress = 0f
+                variant.rateMbps = 0f
+            },
+        )
+
+        if (state.engineProvider != "exelyn") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    engineProviders.take(5).forEach { provider ->
+                        val on = provider.id == chosen.id
+                        Text(
+                            provider.label,
+                            style = ExcodeType.caption.copy(fontSize = 10.5.sp),
+                            color = if (on) Excode.base else Color(0xFFBBBBBB),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (on) Color(0xFFEDEDED) else Color(0x0FFFFFFF))
+                                .border(1.dp, if (on) Color(0xFFEDEDED) else Excode.line, RoundedCornerShape(6.dp))
+                                .clickable { state.chooseEngineProvider(provider.id) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                if (needsKey) {
+                    var key by remember { mutableStateOf("") }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF101010))
+                            .border(1.dp, Color(0xFF292929), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 9.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Glyph("key", Excode.subtle, 13)
+                        BasicTextField(
+                            value = key,
+                            onValueChange = { key = it },
+                            textStyle = ExcodeType.caption.copy(color = Excode.fg, fontSize = 12.sp),
+                            cursorBrush = SolidColor(Excode.fg),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            decorationBox = { inner ->
+                                if (key.isEmpty()) {
+                                    Text(
+                                        "Paste the provider API key",
+                                        style = ExcodeType.caption.copy(color = Excode.subtle, fontSize = 11.5.sp),
+                                    )
+                                }
+                                inner()
+                            },
+                        )
+                        Text(
+                            "Save",
+                            style = ExcodeType.caption.copy(color = Excode.fg),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0x0FFFFFFF))
+                                .clickable { if (key.isNotBlank()) state.saveEngineKey() }
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
+                    }
+                }
             }
         }
+
         SearchField(query, "Search models") { query = it }
-        models
-            .filter { query.isBlank() || it.contains(query, true) }
-            .forEach { name ->
-                PickRow(
-                    title = name,
-                    subtitle = if (name in state.models) "local · on this device" else "provider · needs an API key",
-                    actionLabel = if (name == state.model) "In use" else "Use",
-                    highlighted = name == state.model,
-                    onClick = {
-                        state.selectModel(name)
-                        state.sheet = null
-                    },
-                )
-            }
+        val list = models.filter { query.isBlank() || it.contains(query, true) }
+        if (list.isEmpty()) {
+            Text(
+                if (models.isEmpty()) "This agent reports no model list." else "No model matches that search.",
+                style = ExcodeType.caption,
+                color = Color(0xFF777777),
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
+        list.forEach { name ->
+            ModelRow(
+                id = name,
+                local = name in state.models,
+                active = name == state.model,
+                onClick = {
+                    state.selectModel(name)
+                    state.sheet = null
+                },
+            )
+        }
         Box(Modifier.height(6.dp))
     }
 }
 
 @Composable
+private fun ModelRow(id: String, local: Boolean, active: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) Color(0x10FFFFFF) else Color(0x05FFFFFF))
+            .border(1.dp, if (active) Color(0xFF2A2A2A) else Color(0xFF1E1E1E), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                id,
+                style = ExcodeType.action.copy(fontWeight = FontWeight.SemiBold),
+                color = Excode.fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (local) "on this device" else "provider",
+                style = ExcodeType.bodySmall,
+                color = Excode.muted,
+            )
+        }
+        if (active) Glyph("check", Excode.green, 13)
+    }
+}
+
+@Composable
 fun FolderSheet(state: ExcodeState) {
+    val tree = remember {
+        mapOf(
+            "~" to listOf("excode", "Downloads", "Documents"),
+            "~/excode" to listOf("android", "core", "docs"),
+            "~/excode/core" to listOf("lyn", "engine"),
+            "~/excode/docs" to emptyList<String>(),
+        )
+    }
+    var path by remember { mutableStateOf(state.folder) }
+    var loading by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(path) }
+
+    LaunchedEffect(path) {
+        loading = true
+        delay(120)
+        shown = path
+        loading = false
+    }
+
     Sheet(
         eyebrow = "LOCAL WORKSPACE",
         title = "Project folder",
-        subtitle = state.folder,
+        subtitle = if (loading) "loading…" else shown,
         onClose = { state.sheet = null },
     ) {
-        listOf(
-            "android" to "directory",
-            "core" to "directory",
-            "docs" to "directory",
-            "main.lyn" to "file",
-            "lyn.json" to "file",
-        ).forEach { (name, kind) ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0x05FFFFFF))
-                    .border(1.dp, Color(0xFF1E1E1E), RoundedCornerShape(10.dp))
-                    .clickable { }
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                FileTypeIcon(name = name, dir = kind == "directory", expanded = false, modifier = Modifier.size(15.dp))
-                Text(name, style = ExcodeType.action, color = Excode.fg, maxLines = 1, modifier = Modifier.weight(1f))
-                Glyph("chevron-right", Excode.subtle, 13)
-            }
+        val parent = shown.substringBeforeLast('/', "~")
+        FolderRow("..", "parent") { path = if (parent == "" ) "~" else parent }
+        val dirs = tree[shown].orEmpty()
+        dirs.forEach { name ->
+            FolderRow(name, "$shown/$name") { path = "$shown/$name" }
+        }
+        if (dirs.isEmpty()) {
+            Text(
+                "No subfolders",
+                style = ExcodeType.bodySmall,
+                color = Color(0xFF777777),
+                modifier = Modifier.padding(vertical = 6.dp),
+            )
         }
         Row(
             Modifier.fillMaxWidth().padding(top = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SecondaryAction("Parent folder", Modifier.weight(1f)) {}
-            PrimaryAction("Use this folder", Modifier.weight(1f)) { state.sheet = null }
+            PrimaryAction("Use this folder", Modifier.weight(1f)) {
+                state.folder = shown
+                state.sheet = null
+            }
         }
         Box(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun FolderRow(name: String, meta: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0x05FFFFFF))
+            .border(1.dp, Color(0xFF1E1E1E), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        FileTypeIcon(name = name, dir = true, expanded = false, modifier = Modifier.size(15.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(name, style = ExcodeType.action, color = Excode.fg, maxLines = 1)
+            Text(meta, style = ExcodeType.caption.copy(fontSize = 10.sp), color = Color(0xFF777777), maxLines = 1)
+        }
+        Glyph("chevron-right", Excode.subtle, 13)
     }
 }
 

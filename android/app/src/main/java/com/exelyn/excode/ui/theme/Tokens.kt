@@ -1,14 +1,16 @@
 package com.exelyn.excode.ui.theme
 
-import com.exelyn.excode.R
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.exelyn.excode.ui.env.TypeRamp
 
 /** Palette transcribed from the validated Excode design tokens. */
 object Excode {
@@ -55,46 +57,38 @@ object Excode {
     val scrim = Color(0xB3000000)
 }
 
-/** Brand families, with one static face per weight. */
-object Geist {
-    val sans = FontFamily(
-        Font(R.font.geist_sans_400, FontWeight.Normal),
-        Font(R.font.geist_sans_500, FontWeight.Medium),
-        Font(R.font.geist_sans_600, FontWeight.SemiBold),
-        Font(R.font.geist_sans_700, FontWeight.Bold),
-    )
-    val mono = FontFamily(
-        Font(R.font.geist_mono_400, FontWeight.Normal),
-        Font(R.font.geist_mono_500, FontWeight.Medium),
-        Font(R.font.geist_mono_600, FontWeight.SemiBold),
-    )
-}
-
 /** Type ramp measured from the validated interface. */
 object ExcodeType {
-    private val sans = Geist.sans
-    private val mono = Geist.mono
+    private var installed by mutableStateOf(TypeRamp(FontFamily.SansSerif, FontFamily.Monospace))
 
-    val display = TextStyle(fontFamily = sans, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
-    val greet = TextStyle(fontFamily = sans, fontSize = 24.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.35).sp)
-    val heading = TextStyle(fontFamily = sans, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.7).sp)
+    /** The platform installs its faces once, before the first frame it wants to show. */
+    fun install(ramp: TypeRamp) {
+        if (installed != ramp) installed = ramp
+    }
 
-    val body = TextStyle(fontFamily = sans, fontSize = 12.5.sp, lineHeight = 20.6.sp)
-    val bodySmall = TextStyle(fontFamily = sans, fontSize = 11.sp, lineHeight = 17.sp)
-    val label = TextStyle(fontFamily = sans, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.135).sp)
-    val caption = TextStyle(fontFamily = sans, fontSize = 11.sp)
-    val action = TextStyle(fontFamily = sans, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    val title = TextStyle(fontFamily = sans, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.12).sp)
+    private val sans: FontFamily get() = installed.sans
+    private val mono: FontFamily get() = installed.mono
 
-    val eyebrow = TextStyle(fontFamily = mono, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
-    val panelTitle = TextStyle(fontFamily = sans, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-    val statusBar = TextStyle(fontFamily = mono, fontSize = 11.sp)
-    val keyCap = TextStyle(fontFamily = mono, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-    val monoText = TextStyle(fontFamily = mono)
+    val display: TextStyle get() = TextStyle(fontFamily = sans, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
+    val greet: TextStyle get() = TextStyle(fontFamily = sans, fontSize = 24.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.35).sp)
+    val heading: TextStyle get() = TextStyle(fontFamily = sans, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.7).sp)
 
-    val code = TextStyle(fontFamily = mono, fontSize = 12.5.sp, lineHeight = 19.sp)
-    val codeSmall = TextStyle(fontFamily = mono, fontSize = 11.5.sp, lineHeight = 17.sp)
-    val terminal = TextStyle(fontFamily = mono, fontSize = 12.sp, lineHeight = 18.sp)
+    val body: TextStyle get() = TextStyle(fontFamily = sans, fontSize = 12.5.sp, lineHeight = 20.6.sp)
+    val bodySmall: TextStyle get() = TextStyle(fontFamily = sans, fontSize = 11.sp, lineHeight = 17.sp)
+    val label: TextStyle get() = TextStyle(fontFamily = sans, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.135).sp)
+    val caption: TextStyle get() = TextStyle(fontFamily = sans, fontSize = 11.sp)
+    val action: TextStyle get() = TextStyle(fontFamily = sans, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    val title: TextStyle get() = TextStyle(fontFamily = sans, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.12).sp)
+
+    val eyebrow: TextStyle get() = TextStyle(fontFamily = mono, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
+    val panelTitle: TextStyle get() = TextStyle(fontFamily = sans, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+    val statusBar: TextStyle get() = TextStyle(fontFamily = mono, fontSize = 11.sp)
+    val keyCap: TextStyle get() = TextStyle(fontFamily = mono, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    val monoText: TextStyle get() = TextStyle(fontFamily = mono)
+
+    val code: TextStyle get() = TextStyle(fontFamily = mono, fontSize = 12.5.sp, lineHeight = 19.sp)
+    val codeSmall: TextStyle get() = TextStyle(fontFamily = mono, fontSize = 11.5.sp, lineHeight = 17.sp)
+    val terminal: TextStyle get() = TextStyle(fontFamily = mono, fontSize = 12.sp, lineHeight = 18.sp)
 }
 
 object ExcodeShape {

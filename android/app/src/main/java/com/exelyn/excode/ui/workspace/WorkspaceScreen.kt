@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -31,17 +29,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.exelyn.excode.R
-import com.exelyn.excode.core.CoreBridge
 import com.exelyn.excode.ui.app.ExcodeState
 import com.exelyn.excode.ui.app.Pane
 import com.exelyn.excode.ui.editor.EditorPane
 import com.exelyn.excode.ui.explorer.ExplorerPane
-import com.exelyn.excode.core.AgentConfigStore
 import com.exelyn.excode.ui.agent.AgentPane
 import com.exelyn.excode.ui.home.HomePane
 import com.exelyn.excode.ui.settings.SettingsState
@@ -67,18 +62,19 @@ import com.exelyn.excode.ui.theme.ExcodeMetrics
 import com.exelyn.excode.ui.theme.ExcodeType
 import com.exelyn.excode.ui.ux.Glyph
 import com.exelyn.excode.ui.ux.Hairline
-import android.content.Context
-import androidx.compose.ui.platform.LocalContext
+import com.exelyn.excode.ui.env.exImage
+import com.exelyn.excode.ui.env.LocalEnv
+import com.exelyn.excode.ui.env.LocalKeyboardVisible
 
 /** Shell chrome: title bar, panes, extra keys, status bar and overlays. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun WorkspaceScreen(state: ExcodeState, core: CoreBridge, agents: AgentConfigStore) {
+fun WorkspaceScreen(state: ExcodeState) {
+    val env = LocalEnv.current
     var keySink by remember { mutableStateOf<(KeyToken) -> Unit>({}) }
     val pager = rememberPagerState(initialPage = state.pane.ordinal) { Pane.entries.size }
-    val context: Context = LocalContext.current
-    val support = rememberSupportChannel(core)
-    val settings = remember { SettingsState(context) }
+    val support = rememberSupportChannel(env)
+    val settings = remember { SettingsState(env.settings) }
 
     LaunchedEffect(state.pane) {
         if (pager.currentPage != state.pane.ordinal) pager.animateScrollToPage(state.pane.ordinal)
@@ -95,14 +91,34 @@ fun WorkspaceScreen(state: ExcodeState, core: CoreBridge, agents: AgentConfigSto
             ) { page ->
                 when (Pane.entries[page]) {
                     Pane.Home -> HomePane(state)
-                    Pane.Explorer -> ExplorerPane(core = core, onOpen = { state.pane = Pane.Editor })
-                    Pane.Editor -> EditorPane(core = core, onKeySink = { keySink = it }, completionsPinned = state.completions)
-                    Pane.Shell -> ShellPane(core = core, onKeySink = { keySink = it })
-                    Pane.Agent -> AgentPane(core = core, store = agents)
+                    Pane.Explorer -> ExplorerPane(onOpen = { state.pane = Pane.Editor })
+                    Pane.Editor -> EditorPane(onKeySink = { keySink = it }, completionsPinned = state.completions)
+                    Pane.Shell -> ShellPane(onKeySink = { keySink = it })
+                    Pane.Agent -> AgentPane()
                 }
             }
-            if (WindowInsets.isImeVisible) ExtraKeysBar(onKey = { keySink(it) })
+            if (LocalKeyboardVisible.current) ExtraKeysBar(onKey = { keySink(it) })
             StatusBar(state)
+        }
+
+        state.toast?.let { text ->
+            LaunchedEffect(text) {
+                kotlinx.coroutines.delay(2200)
+                if (state.toast == text) state.toast = null
+            }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                Text(
+                    text,
+                    style = ExcodeType.caption.copy(fontSize = 11.5.sp),
+                    color = Color(0xFFE6E6E6),
+                    modifier = Modifier
+                        .padding(bottom = 58.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xF2161616))
+                        .border(1.dp, Color(0xFF2A2A2A), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                )
+            }
         }
 
         if (state.settings) {
@@ -111,6 +127,11 @@ fun WorkspaceScreen(state: ExcodeState, core: CoreBridge, agents: AgentConfigSto
                 support = support,
                 onDismiss = { state.settings = false },
                 initialPage = state.settingsTarget,
+                agentName = state.agent.name,
+                onSwitchAgent = {
+                    state.settings = false
+                    state.agentSheet = true
+                },
             )
         }
         if (state.agentSheet) AgentSheet(state)
@@ -146,14 +167,19 @@ private fun TitleBar(state: ExcodeState, support: SupportChannel?, onPane: (Pane
                 TitleIcon("history") { state.drawer = true }
             }
             Image(
-                painter = painterResource(R.drawable.excode_app_icon),
+                painter = exImage("excode_app_icon"),
                 contentDescription = "Excode",
                 modifier = Modifier.size(16.dp),
+            )
+            Text(
+                "Excode",
+                style = ExcodeType.action.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                color = Excode.fg,
             )
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 val cards = listOf(
                     Triple("folder", state.folder, Pane.Explorer),
-                    Triple("terminal", "ash · pid ${state.shellPid}", Pane.Shell),
+                    Triple("terminal", state.shellStatus, Pane.Shell),
                     Triple(
                         "cpu",
                         if (state.agent.name == "No agent connected") "no agent configured" else "${state.agent.name} · configured",
@@ -180,18 +206,32 @@ private fun TitleBar(state: ExcodeState, support: SupportChannel?, onPane: (Pane
                         color = Excode.fg,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                        IslandStep("chevron-left") {
+                            state.island = (state.island - 1 + cards.size) % cards.size
+                        }
+                        IslandStep("chevron-right") {
+                            state.island = (state.island + 1) % cards.size
+                        }
+                    }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                Box(
+                Row(
                     Modifier
-                        .size(width = 30.dp, height = 26.dp)
+                        .height(26.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .border(1.dp, Excode.line, RoundedCornerShape(8.dp))
-                        .clickable(enabled = support != null) { },
-                    contentAlignment = Alignment.Center,
-                ) { Glyph("heart", Excode.muted, 12) }
+                        .clickable(enabled = support != null) { }
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Glyph("heart", Excode.muted, 12)
+                    Text("Support", style = ExcodeType.caption.copy(fontSize = 10.5.sp), color = Excode.muted)
+                }
                 TitleIcon("home") { state.pane = Pane.Home }
                 Box(Modifier.padding(horizontal = 2.dp).size(width = 1.dp, height = 18.dp).background(Excode.line))
                 Pane.entries.forEach { pane ->
@@ -201,6 +241,14 @@ private fun TitleBar(state: ExcodeState, support: SupportChannel?, onPane: (Pane
         }
         Hairline()
     }
+}
+
+@Composable
+private fun IslandStep(icon: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Glyph(icon, Excode.subtle, 9) }
 }
 
 @Composable

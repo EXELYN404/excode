@@ -28,15 +28,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Canvas
-import com.exelyn.excode.R
 import com.exelyn.excode.ui.theme.Excode
 import com.exelyn.excode.ui.theme.ExcodeType
 import com.exelyn.excode.ui.ux.Glyph
+import com.exelyn.excode.ui.env.exImage
 
 /** Onboarding entry point, matching the validated welcome surface. */
 @Composable
@@ -60,7 +59,7 @@ fun WelcomeScreen(
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 Image(
-                    painter = painterResource(R.drawable.excode_app_icon),
+                    painter = exImage("excode_app_icon"),
                     contentDescription = null,
                     modifier = Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)),
                 )

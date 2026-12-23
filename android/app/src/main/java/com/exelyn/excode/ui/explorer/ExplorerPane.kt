@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.exelyn.excode.core.CoreBridge
 import com.exelyn.excode.ui.shell.Hairline
 import com.exelyn.excode.ui.ux.Glyph
 import com.exelyn.excode.ui.theme.Excode
@@ -64,7 +63,7 @@ private val children = mapOf(
 )
 
 @Composable
-fun ExplorerPane(core: CoreBridge, onOpen: (String) -> Unit) {
+fun ExplorerPane(onOpen: (String) -> Unit) {
     var rows by remember { mutableStateOf(seed) }
 
     fun toggle(entry: Entry) {

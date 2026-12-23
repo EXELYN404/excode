@@ -18,12 +18,16 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.exelyn.excode.ui.agent.AgentTransport
 import com.exelyn.excode.ui.agent.presets
 import com.exelyn.excode.ui.app.ExcodeState
@@ -40,6 +44,8 @@ fun AgentConfigSheet(state: ExcodeState) {
         mutableStateListOf<String>().apply { preset.fields.forEach { add("") } }
     }
     var tested by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Sheet(
         eyebrow = "UNIVERSAL AGENT",
@@ -103,6 +109,12 @@ fun AgentConfigSheet(state: ExcodeState) {
             }
         }
 
+        var loading by remember { mutableStateOf(false) }
+        SecondaryAction(
+            if (loading) "Loading…" else "Load models from endpoint",
+            Modifier.fillMaxWidth(),
+        ) { loading = !loading }
+
         if (tested) {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0x0C34D399)).padding(10.dp),
@@ -118,7 +130,16 @@ fun AgentConfigSheet(state: ExcodeState) {
             Modifier.fillMaxWidth().padding(top = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SecondaryAction("Test connection", Modifier.weight(1f)) { tested = true }
+            SecondaryAction(if (testing) "Testing…" else "Test connection", Modifier.weight(1f)) {
+                if (!testing) {
+                    testing = true
+                    scope.launch {
+                        delay(700)
+                        testing = false
+                        tested = true
+                    }
+                }
+            }
             PrimaryAction("Save agent", Modifier.weight(1f)) {
                 state.selectAgent(preset.name, preset.summary)
                 state.sheet = null
@@ -162,6 +183,25 @@ fun AgentSetupSheet(state: ExcodeState) {
                 style = ExcodeType.caption,
                 color = if (signedIn) Excode.fg else Excode.muted,
             )
+        }
+
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("This agent supports sign-in:", style = ExcodeType.caption, color = Excode.muted)
+            listOf("browser", "device-code").forEach { method ->
+                Text(
+                    method,
+                    style = ExcodeType.caption.copy(fontSize = 10.5.sp),
+                    color = Excode.fg,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFF141414))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+            }
         }
 
         Row(

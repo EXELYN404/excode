@@ -18,25 +18,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import com.exelyn.excode.R
-import com.exelyn.excode.core.AgentConfigStore
-import com.exelyn.excode.core.CoreBridge
 import com.exelyn.excode.ui.onboarding.ConnectScreen
 import com.exelyn.excode.ui.onboarding.WelcomeScreen
 import com.exelyn.excode.ui.theme.Excode
 import com.exelyn.excode.ui.workspace.WorkspaceScreen
 import kotlinx.coroutines.delay
+import com.exelyn.excode.ui.env.exImage
+import com.exelyn.excode.ui.env.LocalEnv
+import com.exelyn.excode.ui.copy.Copy
+import com.exelyn.excode.ui.copy.Lang
+import com.exelyn.excode.ui.copy.LocalCopy
+import androidx.compose.runtime.CompositionLocalProvider
 
 /** Root of the app: splash, onboarding, workspace. */
 @Composable
-fun ExcodeApp(core: CoreBridge, state: ExcodeState, version: String, agents: AgentConfigStore) {
+fun ExcodeApp(state: ExcodeState, version: String) {
     LaunchedEffect(Unit) {
         delay(600)
         state.splashDone()
     }
 
+    val env = LocalEnv.current
+    val lang = Lang.of(state.prefs.string("ui.lang", env.language()))
+    CompositionLocalProvider(LocalCopy provides Copy.of(lang)) {
     Crossfade(targetState = state.stage, animationSpec = tween(220), label = "stage") { stage ->
         when (stage) {
             Stage.Splash -> Splash()
@@ -53,8 +58,9 @@ fun ExcodeApp(core: CoreBridge, state: ExcodeState, version: String, agents: Age
                 )
             }
 
-            Stage.Workspace -> WorkspaceScreen(state = state, core = core, agents = agents)
+            Stage.Workspace -> WorkspaceScreen(state = state)
         }
+    }
     }
 }
 
@@ -63,12 +69,12 @@ private fun Splash() {
     Box(Modifier.fillMaxSize().background(Excode.base), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Image(
-                painter = painterResource(R.drawable.excode_app_icon),
+                painter = exImage("excode_app_icon"),
                 contentDescription = null,
                 modifier = Modifier.size(88.dp).clip(RoundedCornerShape(24.dp)),
             )
             Image(
-                painter = painterResource(R.drawable.excode_wordmark),
+                painter = exImage("excode_wordmark"),
                 contentDescription = "Excode",
                 modifier = Modifier.widthIn(max = 132.dp).height(34.dp),
             )

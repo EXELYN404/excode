@@ -30,6 +30,16 @@ fun Glyph(kind: GlyphKind, color: Color = Excode.muted, size: Int = 18) {
                     drawCircle(color, radius = w * 0.09f, center = p(knob, y))
                 }
             }
+            GlyphKind.Eye -> {
+                val lens = Path().apply {
+                    moveTo(w * 0.08f, h * 0.50f)
+                    quadraticBezierTo(w * 0.50f, h * 0.16f, w * 0.92f, h * 0.50f)
+                    quadraticBezierTo(w * 0.50f, h * 0.84f, w * 0.08f, h * 0.50f)
+                    close()
+                }
+                drawPath(lens, color, style = stroke)
+                drawCircle(color, radius = w * 0.11f, center = p(0.50f, 0.50f))
+            }
             GlyphKind.Palette -> {
                 drawCircle(color, radius = w * 0.36f, center = p(0.50f, 0.50f), style = stroke)
                 drawCircle(color, radius = w * 0.07f, center = p(0.40f, 0.40f))
@@ -241,5 +251,5 @@ fun Glyph(kind: GlyphKind, color: Color = Excode.muted, size: Int = 18) {
 enum class GlyphKind {
     Folder, File, Terminal, Agent, Package, Play, Check, Close, Chevron, Search, Heart,
     Sliders, Palette, Code, Sparkle, Globe, Chip, Info, Comment, ArrowLeft, Rotate, Download,
-    Shield,
+    Shield, Eye,
 }

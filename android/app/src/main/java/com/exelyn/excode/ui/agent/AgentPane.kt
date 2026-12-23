@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -30,16 +31,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.exelyn.excode.core.AgentConfigStore
-import com.exelyn.excode.core.CoreBridge
-import com.exelyn.excode.core.WorkspaceGuard
+import androidx.compose.ui.unit.sp
 import com.exelyn.excode.ui.shell.Dot
 import com.exelyn.excode.ui.shell.Glyph
 import com.exelyn.excode.ui.shell.GlyphKind
 import com.exelyn.excode.ui.shell.Hairline
 import com.exelyn.excode.ui.theme.Excode
 import com.exelyn.excode.ui.theme.ExcodeType
+import com.exelyn.excode.ui.env.LocalEnv
 
 private sealed interface Turn {
     data class User(val text: String) : Turn
@@ -49,8 +51,9 @@ private sealed interface Turn {
 }
 
 @Composable
-fun AgentPane(core: CoreBridge, store: AgentConfigStore) {
-    var saved by remember { mutableStateOf(store.instances()) }
+fun AgentPane() {
+    val env = LocalEnv.current
+    var saved by remember { mutableStateOf(env.agents.instances()) }
     var agents by remember {
         mutableStateOf(
             saved.takeIf { it.isNotEmpty() }
@@ -108,10 +111,9 @@ fun AgentPane(core: CoreBridge, store: AgentConfigStore) {
 
         if (adding) {
             PresetForm(
-                store = store,
                 onCancel = { adding = false },
                 onSaved = { instance ->
-                    saved = store.instances()
+                    saved = env.agents.instances()
                     agents = agents
                         .filterNot { it.id == instance.id }
                         .map { it.copy(active = false) } + instance.copy(active = true)
@@ -120,11 +122,25 @@ fun AgentPane(core: CoreBridge, store: AgentConfigStore) {
             )
         }
 
+        if (turns.value.isEmpty()) {
+            Text(
+                "This session has no turns yet.",
+                style = ExcodeType.bodySmall.copy(color = Excode.subtle),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+            )
+        } else {
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(turns.value) { turn ->
+            itemsIndexed(turns.value) { index, turn ->
+                if (turn is Turn.Diff && (index == 0 || turns.value[index - 1] !is Turn.Diff)) {
+                    Text(
+                        "Proposed changes",
+                        style = ExcodeType.caption.copy(fontSize = 10.sp),
+                        color = Excode.subtle,
+                    )
+                }
                 when (turn) {
                     is Turn.User -> Bubble(turn.text, Excode.fg, Excode.hover, Alignment.End)
                     is Turn.Agent -> Bubble(turn.text, Excode.fg, Excode.raised, Alignment.Start, accent = Excode.purple)
@@ -140,13 +156,14 @@ fun AgentPane(core: CoreBridge, store: AgentConfigStore) {
                         Text(turn.name, style = ExcodeType.codeSmall.copy(color = Excode.cyan))
                         Text(turn.detail, style = ExcodeType.caption.copy(color = Excode.subtle))
                     }
-                    is Turn.Diff -> DiffCard(turn, core.root) { accepted ->
+                    is Turn.Diff -> DiffCard(turn) { accepted ->
                         turns.value = turns.value.map {
                             if (it === turn) (it as Turn.Diff).copy(resolved = accepted) else it
                         }
                     }
                 }
             }
+        }
         }
 
         Hairline()
@@ -155,11 +172,19 @@ fun AgentPane(core: CoreBridge, store: AgentConfigStore) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                "Message ${active.name}",
-                style = ExcodeType.caption.copy(color = Excode.subtle),
-                modifier = Modifier.weight(1f),
-            )
+            if (active.name == "No agent connected") {
+                Text(
+                    "Configure Agent",
+                    style = ExcodeType.caption.copy(color = Excode.muted),
+                    modifier = Modifier.weight(1f).clickable { adding = true },
+                )
+            } else {
+                Text(
+                    "Message ${active.name}",
+                    style = ExcodeType.caption.copy(color = Excode.subtle),
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Row(
                 Modifier
                     .height(34.dp)
@@ -173,6 +198,27 @@ fun AgentPane(core: CoreBridge, store: AgentConfigStore) {
                 Text("Run", style = ExcodeType.caption.copy(color = Excode.purple), modifier = Modifier.padding(start = 6.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun DiffAction(icon: String, label: String, color: Color, fill: Color, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .height(24.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(fill)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Glyph(
+            if (icon == "x") GlyphKind.Close else GlyphKind.Check,
+            color,
+            11,
+        )
+        Text(label, style = ExcodeType.caption.copy(color = color))
     }
 }
 
@@ -199,10 +245,10 @@ private fun AgentChip(agent: AgentInstance, onClick: () -> Unit) {
 
 @Composable
 private fun PresetForm(
-    store: AgentConfigStore,
     onCancel: () -> Unit,
     onSaved: (AgentInstance) -> Unit,
 ) {
+    val env = LocalEnv.current
     var preset by remember { mutableStateOf<AgentPreset?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -248,7 +294,7 @@ private fun PresetForm(
                 error = error,
                 onSave = { values ->
                     val id = values["name"].orEmpty().ifBlank { chosen.id }
-                    val result = store.save(id, chosen.id, transportKey(chosen.transport), values)
+                    val result = env.agents.save(id, chosen.id, transportKey(chosen.transport), values)
                     if (result == null) {
                         error = null
                         onSaved(AgentInstance(id, id, chosen.transport, active = true))
@@ -374,10 +420,10 @@ private fun Bubble(
 }
 
 @Composable
-private fun DiffCard(turn: Turn.Diff, root: java.io.File, onResolve: (Boolean) -> Unit) {
+private fun DiffCard(turn: Turn.Diff, onResolve: (Boolean) -> Unit) {
     // A patch only reaches Accept when its target resolves inside the workspace.
-    val verdict = remember(turn.path) { runCatching { WorkspaceGuard.validatePatchTarget(root, turn.path) } }
-    val writable = verdict.isSuccess
+    val env = LocalEnv.current
+    val writable = remember(turn.path) { runCatching { env.validatePatchTarget(turn.path) }.getOrDefault(false) }
     Column(
         Modifier
             .fillMaxWidth()
@@ -390,9 +436,23 @@ private fun DiffCard(turn: Turn.Diff, root: java.io.File, onResolve: (Boolean) -
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(turn.path, style = ExcodeType.codeSmall.copy(color = Excode.muted), modifier = Modifier.weight(1f))
-            Text("-2", style = ExcodeType.caption.copy(color = Excode.red))
-            Text("+2", style = ExcodeType.caption.copy(color = Excode.green))
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Review AI changes: ",
+                    style = ExcodeType.caption.copy(color = Excode.subtle),
+                    maxLines = 1,
+                )
+                Text(
+                    turn.path,
+                    style = ExcodeType.codeSmall.copy(color = Excode.fg, fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (turn.resolved == null && writable) {
+                DiffAction("x", "Reject", Excode.muted, Excode.hover) { onResolve(false) }
+                DiffAction("check", "Accept", Excode.green, Excode.green.copy(alpha = 0.18f)) { onResolve(true) }
+            }
         }
         Hairline(Excode.line)
         turn.removed.lines().forEach { line ->
@@ -421,48 +481,16 @@ private fun DiffCard(turn: Turn.Diff, root: java.io.File, onResolve: (Boolean) -
                 )
             }
         }
-        if (turn.resolved == null && writable) {
-            Row(
-                Modifier.fillMaxWidth().padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(Excode.hover)
-                        .clickable { onResolve(false) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("Reject", style = ExcodeType.label.copy(color = Excode.muted))
-                }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(Excode.green.copy(alpha = 0.18f))
-                        .border(1.dp, Excode.green.copy(alpha = 0.5f), RoundedCornerShape(9.dp))
-                        .clickable { onResolve(true) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Glyph(GlyphKind.Check, Excode.green, 13)
-                        Text("Accept", style = ExcodeType.label.copy(color = Excode.green))
-                    }
-                }
-            }
+        if (turn.resolved != null) {
+            Text(
+                text = if (turn.resolved == true) "Accepted · written to ${turn.path}" else "Rejected · file unchanged",
+                style = ExcodeType.caption.copy(color = if (turn.resolved == true) Excode.green else Excode.subtle),
+                modifier = Modifier.padding(10.dp),
+            )
         } else if (turn.resolved == null) {
             Text(
                 text = "Review a patch that stays inside the project to apply it",
                 style = ExcodeType.caption.copy(color = Excode.subtle),
-                modifier = Modifier.padding(10.dp),
-            )
-        } else {
-            Text(
-                text = if (turn.resolved == true) "Applied to workspace" else "Change discarded",
-                style = ExcodeType.caption.copy(color = if (turn.resolved == true) Excode.green else Excode.subtle),
                 modifier = Modifier.padding(10.dp),
             )
         }

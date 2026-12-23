@@ -1,11 +1,13 @@
 package com.exelyn.excode.ui.settings
 
-import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,16 +24,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import com.exelyn.excode.ui.agent.AgentMark
 import com.exelyn.excode.ui.agent.presets
+import com.exelyn.excode.ui.app.ExcodeState
 import com.exelyn.excode.ui.shell.Glyph
 import com.exelyn.excode.ui.shell.GlyphKind
 import com.exelyn.excode.ui.shell.Hairline
@@ -41,19 +48,20 @@ import com.exelyn.excode.ui.support.openSupport
 import com.exelyn.excode.ui.theme.Excode
 import com.exelyn.excode.ui.theme.ExcodeShape
 import com.exelyn.excode.ui.theme.ExcodeType
+import com.exelyn.excode.ui.env.Prefs
+import com.exelyn.excode.ui.env.LocalEnv
 
 /** Persisted preference surface. Values survive process death; no engine call is needed. */
-class SettingsState(context: Context) {
-    private val prefs = context.getSharedPreferences("excode-settings", Context.MODE_PRIVATE)
+class SettingsState(private val prefs: Prefs) {
 
     val flags = mutableStateMapOf<String, Boolean>().apply {
-        flagDefaults.forEach { (key, fallback) -> put(key, prefs.getBoolean(key, fallback)) }
+        flagDefaults.forEach { (key, fallback) -> put(key, prefs.bool(key, fallback)) }
     }
     val numbers = mutableStateMapOf<String, Int>().apply {
-        numberDefaults.forEach { (key, fallback) -> put(key, prefs.getInt(key, fallback)) }
+        numberDefaults.forEach { (key, fallback) -> put(key, prefs.number(key, fallback)) }
     }
     val installed = mutableStateMapOf<String, Boolean>().apply {
-        packageDefaults.forEach { (key, fallback) -> put(key, prefs.getBoolean("pkg.$key", fallback)) }
+        packageDefaults.forEach { (key, fallback) -> put(key, prefs.bool("pkg.$key", fallback)) }
     }
 
     fun flag(key: String): Boolean = flags[key] ?: flagDefaults[key] ?: false
@@ -61,21 +69,21 @@ class SettingsState(context: Context) {
     fun toggle(key: String) {
         val next = !flag(key)
         flags[key] = next
-        prefs.edit().putBoolean(key, next).apply()
+        prefs.setBool(key, next)
     }
 
     fun number(key: String): Int = numbers[key] ?: numberDefaults[key] ?: 0
 
     fun setNumber(key: String, value: Int) {
         numbers[key] = value
-        prefs.edit().putInt(key, value).apply()
+        prefs.setNumber(key, value)
     }
 
     fun isInstalled(key: String): Boolean = installed[key] ?: packageDefaults[key] ?: false
 
     fun install(key: String) {
         installed[key] = true
-        prefs.edit().putBoolean("pkg.$key", true).apply()
+        prefs.setBool("pkg.$key", true)
     }
 
     private companion object {
@@ -135,20 +143,6 @@ private val catalogue = listOf(
     Pkg("fd", "10.2", "util", "890 KB"),
 )
 
-private data class Provider(val name: String, val hint: String, val needsKey: Boolean)
-
-private val providers = listOf(
-    Provider("Anthropic", "Claude Sonnet 4.6 \u00B7 Opus 4.8", true),
-    Provider("OpenAI", "GPT-4o \u00B7 o3-mini", true),
-    Provider("Gemini", "2.5 Pro \u00B7 2.5 Flash", true),
-    Provider("OpenRouter", "any routed model", true),
-    Provider("Groq", "Llama 3.3 70B \u00B7 Kimi K2", true),
-    Provider("DeepSeek", "Chat \u00B7 Reasoner", true),
-    Provider("Mistral", "Large \u00B7 Small", true),
-    Provider("xAI", "Grok 3 \u00B7 Grok 3 Mini", true),
-    Provider("Ollama", "127.0.0.1:11434/v1", false),
-)
-
 private val prompts = linkedMapOf(
     "Agent" to "You are the coding agent inside Excode. Work only inside the open workspace, prefer Lyn for new modules, and show a diff before writing.",
     "Ask" to "Answer questions about the open workspace. Quote the file and line you are reasoning about, and keep answers short.",
@@ -173,18 +167,19 @@ private val snippets = listOf(
 )
 
 enum class SettingsPage(val title: String, val summary: String, val glyph: GlyphKind) {
-    General("General", "Startup, sessions, updates", GlyphKind.Sliders),
-    Appearance("Appearance", "Theme, density, type", GlyphKind.Palette),
-    Editor("Editor", "Lyn language, completion", GlyphKind.Code),
-    Snippets("Lyn snippets", "Bundled templates", GlyphKind.Sparkle),
-    Shell("Exelyn Shell", "PTY, shell, integration", GlyphKind.Terminal),
-    Agent("Agent", "Providers, keys, approval", GlyphKind.Agent),
-    Presets("Agent presets", "One-tap templates", GlyphKind.Sparkle),
-    Prompts("Prompts", "Agent, ask and plan", GlyphKind.Comment),
-    Userspace("Userspace", "Packages and toolchain", GlyphKind.Package),
-    Storage("Storage", "Workspace and cache", GlyphKind.File),
-    About("About", "Version, engine, support", GlyphKind.Info),
+    Display("Display", "Scale, type, rhythm", GlyphKind.Eye),
+    Editor("Editor", "Lyn language and behaviour", GlyphKind.Code),
+    Shell("Exelyn Shell", "Terminal and extra keys", GlyphKind.Terminal),
+    Agent("Agent", "Transport, model, attachments", GlyphKind.Comment),
+    Toolchain("Toolchain", "Userspace, compiler, packages", GlyphKind.Package),
+    About("About", "Version, engine, support", GlyphKind.Sliders),
 }
+
+private val PREFERENCE_PAGES = listOf(
+    SettingsPage.Display, SettingsPage.Editor, SettingsPage.Shell, SettingsPage.Agent,
+)
+
+private val SYSTEM_PAGES = listOf(SettingsPage.Toolchain, SettingsPage.About)
 
 @Composable
 fun SettingsSurface(
@@ -192,30 +187,44 @@ fun SettingsSurface(
     support: SupportChannel?,
     onDismiss: () -> Unit,
     initialPage: SettingsPage? = null,
+    agentName: String = "Exelyn Agent",
+    onSwitchAgent: () -> Unit = {},
+    onResetOnboarding: () -> Unit = {},
 ) {
     var page by remember { mutableStateOf(initialPage) }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Excode.base)
-            .navigationBarsPadding(),
-    ) {
-        SettingsHeader(page = page, onBack = { page = null }, onClose = onDismiss)
-        Hairline()
-        when (page) {
-            null -> SettingsIndex(onOpen = { page = it })
-            SettingsPage.General -> GeneralPage(store)
-            SettingsPage.Appearance -> AppearancePage(store)
-            SettingsPage.Editor -> EditorPage(store, onSnippets = { page = SettingsPage.Snippets })
-            SettingsPage.Snippets -> SnippetsPage()
-            SettingsPage.Shell -> ShellPage(store)
-            SettingsPage.Agent -> AgentPage(store, onPresets = { page = SettingsPage.Presets })
-            SettingsPage.Presets -> PresetsPage()
-            SettingsPage.Prompts -> PromptsPage(store)
-            SettingsPage.Userspace -> UserspacePage(store)
-            SettingsPage.Storage -> StoragePage()
-            SettingsPage.About -> AboutPage(support)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val cap = maxHeight * 0.92f
+        val interaction = remember { MutableInteractionSource() }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Excode.scrim)
+                .clickable(interactionSource = interaction, indication = null, onClick = onDismiss),
+        )
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .heightIn(max = cap)
+                .clip(ExcodeShape.sheet)
+                .background(Excode.base)
+                .border(1.dp, Color(0xFF252525), ExcodeShape.sheet),
+        ) {
+            SettingsHeader(page = page, onBack = { page = null }, onClose = onDismiss)
+            Hairline()
+            when (page) {
+                null -> SettingsIndex(
+                    support = support,
+                    onOpen = { page = it },
+                )
+                SettingsPage.Display -> DisplayPage(store)
+                SettingsPage.Editor -> EditorPage(store)
+                SettingsPage.Shell -> ShellPage(store)
+                SettingsPage.Agent -> AgentPage(agentName, onSwitchAgent)
+                SettingsPage.Toolchain -> ToolchainPage(store)
+                SettingsPage.About -> AboutPage(support, onResetOnboarding)
+            }
         }
     }
 }
@@ -243,7 +252,7 @@ private fun SettingsHeader(page: SettingsPage?, onBack: () -> Unit, onClose: () 
                 maxLines = 1,
             )
             Text(
-                page?.summary ?: "excode 1.1.0 \u00B7 local workspace \u00B7 Lyn 1.3.0",
+                page?.summary ?: "Excode ${LocalEnv.current.version} \u00B7 local workspace \u00B7 Lyn 1.3.0",
                 style = ExcodeType.caption.copy(color = Excode.subtle),
                 maxLines = 1,
             )
@@ -260,122 +269,50 @@ private fun SettingsHeader(page: SettingsPage?, onBack: () -> Unit, onClose: () 
 }
 
 @Composable
-private fun SettingsIndex(onOpen: (SettingsPage) -> Unit) {
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+private fun SettingsIndex(support: SupportChannel?, onOpen: (SettingsPage) -> Unit) {
+    SettingsList {
         item { GroupLabel("PREFERENCES") }
-        items(SettingsPage.entries.take(6).size) { index ->
-            val page = SettingsPage.entries[index]
-            LinkRow(page.glyph, page.title, page.summary, onOpen = { onOpen(page) })
+        PREFERENCE_PAGES.forEach { page ->
+            item(key = page.name) { LinkRow(page.glyph, page.title, page.summary, onOpen = { onOpen(page) }) }
         }
         item { GroupLabel("SYSTEM") }
-        items(SettingsPage.entries.drop(8).size) { index ->
-            val page = SettingsPage.entries[8 + index]
-            LinkRow(page.glyph, page.title, page.summary, onOpen = { onOpen(page) })
+        SYSTEM_PAGES.forEach { page ->
+            item(key = page.name) { LinkRow(page.glyph, page.title, page.summary, onOpen = { onOpen(page) }) }
         }
+        item { SupportCard(support) }
     }
 }
 
 @Composable
-private fun GeneralPage(store: SettingsState) {
+private fun DisplayPage(store: SettingsState) {
     SettingsList {
-        item { GroupLabel("SESSION") }
+        item { GroupLabel("SURFACE") }
         item {
-            ToggleRow("Restore last workspace", "Reopen the folder you had open when the app closed.", store.flag("restore")) {
-                store.toggle("restore")
-            }
+            StepperRow(
+                label = "Interface scale",
+                desc = "Scales text and controls together.",
+                value = "${store.number("uiScale")}%",
+            ) { delta -> store.setNumber("uiScale", (store.number("uiScale") + delta * 5).coerceIn(85, 115)) }
         }
         item {
-            ToggleRow("Reopen editors", "Bring back the tabs from the previous session.", store.flag("reopen")) {
-                store.toggle("reopen")
-            }
+            StepperRow(
+                label = "Code size",
+                desc = "Monospace size in the editor.",
+                value = "${store.number("editorSize")} px",
+            ) { delta -> store.setNumber("editorSize", (store.number("editorSize") + delta).coerceIn(11, 20)) }
         }
         item {
-            ToggleRow("Confirm before delete", "Ask before removing a file or a folder.", store.flag("confirmDelete")) {
-                store.toggle("confirmDelete")
-            }
+            SegmentRow(
+                label = "Line height",
+                desc = "Vertical rhythm of code lines.",
+                options = listOf("1.4", "1.6", "1.8"),
+                selected = store.number("lineHeight"),
+            ) { store.setNumber("lineHeight", it) }
         }
-        item { GroupLabel("FILES") }
-        item {
-            SegmentRow("Auto-save", "Write buffer changes to disk.", listOf("Off", "On focus", "Delay"), store.number("autosave")) {
-                store.setNumber("autosave", it)
-            }
-        }
-        item { GroupLabel("UPDATES") }
-        item {
-            SegmentRow("Update channel", "Release stream for the app and the Lyn toolchain.", listOf("Stable", "Beta"), store.number("channel")) {
-                store.setNumber("channel", it)
-            }
-        }
-        item { Note("Updates install from signed packages. The engine never contacts a network host unless an agent you configured does.") }
-    }
-}
-
-@Composable
-private fun AppearancePage(store: SettingsState) {
-    SettingsList {
-        item { GroupLabel("THEME") }
-        item {
-            SegmentRow("Colour scheme", "Dark is the default on every device.", listOf("System", "Dark", "Light"), store.number("theme")) {
-                store.setNumber("theme", it)
-            }
-        }
-        item {
-            SegmentRow("Density", "Row height across lists and panes.", listOf("Compact", "Comfortable"), store.number("density")) {
-                store.setNumber("density", it)
-            }
-        }
-        item {
-            StepperRow("Interface scale", "Scales text and controls together.", "${store.number("uiScale")}%") {
-                store.setNumber("uiScale", (store.number("uiScale") + it * 5).coerceIn(85, 115))
-            }
-        }
-        item { GroupLabel("EDITOR TYPE") }
-        item {
-            StepperRow("Font size", "Monospace size in the editor and the shell.", "${store.number("editorSize")} px") {
-                store.setNumber("editorSize", (store.number("editorSize") + it).coerceIn(11, 20))
-            }
-        }
-        item {
-            SegmentRow("Line height", "Vertical rhythm of code lines.", listOf("1.4", "1.6", "1.8"), store.number("lineHeight")) {
-                store.setNumber("lineHeight", it)
-            }
-        }
+        item { GroupLabel("CODE") }
         item {
             ToggleRow("Line numbers", "Show the gutter with absolute line numbers.", store.flag("lineNumbers")) {
                 store.toggle("lineNumbers")
-            }
-        }
-    }
-}
-
-@Composable
-private fun EditorPage(store: SettingsState, onSnippets: () -> Unit) {
-    SettingsList {
-        item { GroupLabel("LANGUAGE") }
-        item { Note("Lyn is registered for .lyn files and lyn.json manifests: file icon, keyword, type and operator classes, snippets and completion.") }
-        item {
-            ToggleRow("Inline completions", "Ghost text while you type \u2014 Tab accepts, Esc dismisses.", store.flag("completions")) {
-                store.toggle("completions")
-            }
-        }
-        item {
-            StepperRow("Ghost text delay", "Wait time after typing stops.", "${store.number("ghostDelay")} ms") {
-                store.setNumber("ghostDelay", (store.number("ghostDelay") + it * 100).coerceIn(100, 1200))
-            }
-        }
-        item {
-            SegmentRow("Tab size", "Indent width for Tab and auto-indent.", listOf("2", "4", "8"), store.number("tabSize")) {
-                store.setNumber("tabSize", it)
-            }
-        }
-        item { GroupLabel("BEHAVIOUR") }
-        item {
-            ToggleRow("Auto-close brackets", "Pair (), [], {} and quotes as you type.", store.flag("brackets")) {
-                store.toggle("brackets")
             }
         }
         item {
@@ -383,23 +320,41 @@ private fun EditorPage(store: SettingsState, onSnippets: () -> Unit) {
                 store.toggle("wordWrap")
             }
         }
-        item {
-            ToggleRow("Format on save", "Run the Lyn formatter before writing.", store.flag("formatOnSave")) {
-                store.toggle("formatOnSave")
-            }
-        }
-        item { GroupLabel("SNIPPETS") }
-        item { LinkRow(GlyphKind.Sparkle, "Lyn snippets", "fn \u00B7 mod \u00B7 struct \u00B7 match \u00B7 test", onOpen = onSnippets) }
     }
 }
 
 @Composable
-private fun SnippetsPage() {
+private fun EditorPage(store: SettingsState) {
     SettingsList {
-        snippets.forEach { (label, code) ->
-            item { GroupLabel(label.uppercase()) }
-            item { CodeBlock(label, code) }
+        item { GroupLabel("LYN") }
+        item {
+            Note(
+                ".lyn files and lyn.json manifests get the Lyn file mark, syntax classes, " +
+                    "snippets and inline completion.",
+            )
         }
+        item {
+            ToggleRow(
+                "Inline completions",
+                "Ghost text while you type. Tab accepts, Esc dismisses.",
+                store.flag("completions"),
+            ) { store.toggle("completions") }
+        }
+        item {
+            SegmentRow(
+                label = "Tab size",
+                desc = "Indent width for Tab and auto-indent.",
+                options = listOf("2", "4", "8"),
+                selected = store.number("tabSize"),
+            ) { store.setNumber("tabSize", it) }
+        }
+        item { GroupLabel("BEHAVIOUR") }
+        item {
+            ToggleRow("Auto-close brackets", "Pair (), [], {} and quotes as you type.", store.flag("brackets")) {
+                store.toggle("brackets")
+            }
+        }
+        item { Note("Snippets are live in the editor: type fn, mod, struct, match or test and press Tab.") }
     }
 }
 
@@ -408,141 +363,127 @@ private fun ShellPage(store: SettingsState) {
     SettingsList {
         item { GroupLabel("SESSION") }
         item {
-            SegmentRow("Login shell", "Runs inside the Exelyn userspace, not the host.", listOf("ash", "mksh", "dash"), store.number("shell")) {
-                store.setNumber("shell", it)
-            }
+            StepperRow(
+                label = "Terminal size",
+                desc = "Monospace size in the shell pane.",
+                value = "${store.number("shellSize")} px",
+            ) { delta -> store.setNumber("shellSize", (store.number("shellSize") + delta).coerceIn(10, 18)) }
         }
         item {
-            StepperRow("Terminal font size", "Monospace size in the shell pane.", "${store.number("shellSize")} px") {
-                store.setNumber("shellSize", (store.number("shellSize") + it).coerceIn(10, 18))
-            }
-        }
-        item {
-            SegmentRow("Scrollback", "Lines kept in memory per session.", listOf("2k", "5k", "10k"), store.number("scrollback")) {
-                store.setNumber("scrollback", it)
-            }
-        }
-        item {
-            SegmentRow("Cursor", "Shape drawn at the prompt.", listOf("Block", "Bar", "Underline"), store.number("cursor")) {
-                store.setNumber("cursor", it)
-            }
+            Note(
+                "The shell runs inside the Exelyn userspace beside the workspace, so paths and " +
+                    "permissions match the editor.",
+            )
         }
         item { GroupLabel("INPUT") }
         item {
-            ToggleRow("Extra keys bar", "Tab, Ctrl, Esc, arrows and code symbols above the keyboard.", store.flag("extraKeys")) {
-                store.toggle("extraKeys")
-            }
+            ToggleRow(
+                "Extra keys bar",
+                "Tab, Ctrl, Esc, arrows and code symbols above the keyboard.",
+                store.flag("extraKeys"),
+            ) { store.toggle("extraKeys") }
         }
-        item { GroupLabel("INTEGRATION") }
-        item { Note("Paste the snippet into ~/.profile, then reopen the session. Tabs then show a live directory and a status dot.") }
-        item { CodeBlock("ash", shellSnippet) }
     }
 }
 
 @Composable
-private fun AgentPage(store: SettingsState, onPresets: () -> Unit) {
+private fun AgentPage(agentName: String, onSwitchAgent: () -> Unit) {
     SettingsList {
-        item { GroupLabel("DEFAULT") }
-        item { ValueRow("Active agent", "Switch agents from the Agent tab.", "Exelyn Agent") }
+        item { GroupLabel("CONNECTION") }
+        item { ValueRow("Active agent", "ACP \u00B7 running on this device", agentName) }
+        item { LinkRow(GlyphKind.Chip, "Switch agent", "ACP registry or a custom transport", onOpen = onSwitchAgent) }
+        item { GroupLabel("PROMPT CONTENT") }
+        item { ValueRow("Images", "Sent to the agent as binary content.", "accepted") }
+        item { ValueRow("Text files", "Referenced by path so the agent reads them with its tools.", "accepted") }
         item {
-            ToggleRow("Require approval", "Every write waits for Accept in the diff sheet.", store.flag("approvals")) {
-                store.toggle("approvals")
-            }
+            Note(
+                "Excode reads these capabilities from the agent at connect time, so the attach " +
+                    "button reflects what the running agent accepts.",
+            )
         }
-        item {
-            ToggleRow("Stream responses", "Render tokens as they arrive.", store.flag("streaming")) {
-                store.toggle("streaming")
-            }
-        }
-        item {
-            StepperRow("Turn timeout", "Cancel a turn that stops responding.", "${store.number("timeout")} s") {
-                store.setNumber("timeout", (store.number("timeout") + it * 30).coerceIn(30, 600))
-            }
-        }
-        item { GroupLabel("PROVIDER KEYS") }
-        item { Note("Keys stay in the encrypted workspace store on this device. Nothing is uploaded by the app itself.") }
-        providers.forEach { provider ->
-            item { ProviderRow(provider.name, provider.hint, provider.needsKey) }
-        }
-        item { LinkRow(GlyphKind.Sparkle, "Agent presets", "One-tap templates for CLI, REST, socket", onOpen = onPresets) }
     }
 }
 
 @Composable
-private fun PresetsPage() {
+private fun ToolchainPage(store: SettingsState) {
+    var reading by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(500)
+        reading = false
+    }
     SettingsList {
-        presets.forEach { preset ->
+        item { GroupLabel("USERSPACE") }
+        if (reading) {
             item {
-                LinkRow(GlyphKind.Agent, preset.name, preset.summary, trailing = preset.transport.label, onOpen = {})
+                Text(
+                    "Reading the userspace image on this device.",
+                    style = ExcodeType.caption.copy(color = Excode.subtle),
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
             }
         }
-        item { Note("A preset is a JSON descriptor. Commit it to .excode/agents.json to share it with a workspace.") }
-    }
-}
-
-@Composable
-private fun PromptsPage(store: SettingsState) {
-    SettingsList {
         item {
-            SegmentRow("Mode", "Each mode keeps its own system prompt.", prompts.keys.toList(), store.number("promptTab")) {
-                store.setNumber("promptTab", it)
+            ValueRow(
+                "Userspace root",
+                "Where Exelyn userspace is mounted",
+                LocalEnv.current.root,
+            )
+        }
+        item { ValueRow("Login shell", "The shell a terminal starts with", "ash") }
+        catalogue.filter { it.group == "runtime" }.forEach { pkg ->
+            item(key = "userspace-${pkg.key}") {
+                PackageRow(pkg.key, "${pkg.version} \u00B7 ${pkg.size}", store.isInstalled(pkg.key)) {
+                    store.install(pkg.key)
+                }
             }
         }
-        prompts.entries.forEachIndexed { index, (mode, text) ->
-            item { GroupLabel(mode.uppercase()) }
-            item { PromptBox(text, active = index == store.number("promptTab")) }
+        item { GroupLabel("LYN TOOLCHAIN") }
+        item { PackageRow("Lyn engine", "1.3.0 \u00B7 ahead-of-time compilation", true) {} }
+        item { PackageRow("Lyn compiler", "lync \u00B7 on PATH", true) {} }
+        item {
+            Note(
+                "The release carries the compiler inside the userspace image. A host build only " +
+                    "reports what its PATH exposes.",
+            )
         }
-    }
-}
-
-@Composable
-private fun UserspacePage(store: SettingsState) {
-    SettingsList {
-        item { GroupLabel("RUNTIME") }
-        item { ValueRow("Exelyn userspace", "ash 1.36 \u00B7 coreutils static", "aarch64 \u00B7 34 MB") }
-        item { ValueRow("Lyn toolchain", "compiler \u00B7 formatter \u00B7 test runner", "1.3.0") }
         item { GroupLabel("PACKAGES") }
-        catalogue.forEach { pkg ->
-            item {
-                PackageRow(
-                    name = pkg.key,
-                    meta = "${pkg.version} \u00B7 ${pkg.group} \u00B7 ${pkg.size}",
-                    installed = store.isInstalled(pkg.key),
-                ) { store.install(pkg.key) }
+        catalogue.filter { it.group != "runtime" }.forEach { pkg ->
+            item(key = "pkg-${pkg.key}") {
+                PackageRow(pkg.key, "${pkg.version} \u00B7 ${pkg.size}", store.isInstalled(pkg.key)) {
+                    store.install(pkg.key)
+                }
             }
+        }
+        item { LinkRow(GlyphKind.Rotate, "Rescan", "Re-read the userspace and compiler") {} }
+        item {
+            Note(
+                "Package actions run against the userspace image that ships with the release, so " +
+                    "versions and paths here are the ones the shell uses.",
+            )
         }
     }
 }
 
 @Composable
-private fun StoragePage() {
-    SettingsList {
-        item { GroupLabel("WORKSPACE") }
-        item { ValueRow("Location", "internal storage", "/files/workspace") }
-        item { ValueRow("Project data", "source, index and session logs", "18.4 MB") }
-        item { ValueRow("Engine", "excode-core, statically linked", "412 KB") }
-        item { GroupLabel("MAINTENANCE") }
-        item { LinkRow(GlyphKind.Rotate, "Clear caches", "Index, thumbnails and stale sockets", onOpen = {}) }
-        item { LinkRow(GlyphKind.Download, "Export workspace", "Write a .tar of the open project", onOpen = {}) }
-    }
-}
-
-@Composable
-private fun AboutPage(support: SupportChannel?) {
+private fun AboutPage(support: SupportChannel?, onResetOnboarding: () -> Unit) {
     SettingsList {
         item { GroupLabel("EXCODE") }
-        item { ValueRow("Version", "arm64-v8a \u00B7 API 35", "1.1.0") }
-        item { ValueRow("Lyn engine", "ahead-of-time, explicit allocation", "1.3.0") }
-        item { ValueRow("Backend", "no remote control, no hosted service", "local") }
+        item {
+            ValueRow("Version", "Excode for Android \u00B7 com.exelyn.excode", LocalEnv.current.version)
+        }
+        item { ValueRow("Lyn engine", "Ahead-of-time compilation, explicit allocation", "1.3.0") }
+        item { ValueRow("Backend", "Runs on the device, no hosted service", "local") }
         item { GroupLabel("RESOURCES") }
-        item { LinkRow(GlyphKind.File, "Documentation", "docs/lyn-language.md", onOpen = {}) }
-        item { LinkRow(GlyphKind.Globe, "Release notes", "github.com/EXELYN404/excode", onOpen = {}) }
+        item { LinkRow(GlyphKind.Globe, "Documentation", "docs/lyn-language.md") {} }
+        item { LinkRow(GlyphKind.Globe, "Source", "github.com/EXELYN404/excode") {} }
+        item { GroupLabel("WORKSPACE") }
+        item {
+            LinkRow(GlyphKind.Rotate, "Reset onboarding", "Show the first-run screens again", onOpen = onResetOnboarding)
+        }
         item { GroupLabel("SUPPORT") }
         item { SupportCard(support) }
     }
 }
-
-/* ── Rows ─────────────────────────────────────────────────────────────────── */
 
 @Composable
 private fun SettingsList(content: LazyListScope.() -> Unit) {
@@ -746,7 +687,7 @@ private fun LinkRow(
 }
 
 @Composable
-private fun ProviderRow(name: String, hint: String, needsKey: Boolean) {
+private fun ProviderRow(name: String, hint: String, needsKey: Boolean, mark: String? = null) {
     var added by remember(name) { mutableStateOf(false) }
 
     Row(
@@ -760,6 +701,7 @@ private fun ProviderRow(name: String, hint: String, needsKey: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        AgentMark(mark, name, 18)
         Column(Modifier.weight(1f)) {
             Text(name, style = ExcodeType.label.copy(color = Excode.fg))
             Text(hint, style = ExcodeType.caption.copy(color = Excode.subtle))
@@ -784,6 +726,8 @@ private fun ProviderRow(name: String, hint: String, needsKey: Boolean) {
 
 @Composable
 private fun PackageRow(name: String, meta: String, installed: Boolean, onInstall: () -> Unit) {
+    var installing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Row(
         Modifier
             .fillMaxWidth()
@@ -808,12 +752,23 @@ private fun PackageRow(name: String, meta: String, installed: Boolean, onInstall
                     if (installed) Color.Transparent else Excode.green.copy(alpha = 0.4f),
                     RoundedCornerShape(7.dp),
                 )
-                .clickable(enabled = !installed, onClick = onInstall)
+                .clickable(enabled = !installed && !installing) {
+                    installing = true
+                    onInstall()
+                    scope.launch {
+                        delay(900)
+                        installing = false
+                    }
+                }
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                if (installed) "Installed" else "Install",
+                when {
+                    installed -> "Installed"
+                    installing -> "Installing…"
+                    else -> "Install"
+                },
                 style = ExcodeType.caption.copy(color = if (installed) Excode.subtle else Excode.green),
             )
         }
@@ -862,7 +817,7 @@ private fun CodeBlock(label: String, code: String) {
 
 @Composable
 private fun SupportCard(channel: SupportChannel?) {
-    val context = LocalContext.current
+    val openUrl = LocalEnv.current::openUrl
 
     Column(
         Modifier
@@ -892,7 +847,7 @@ private fun SupportCard(channel: SupportChannel?) {
                     .clip(RoundedCornerShape(8.dp))
                     .background(Excode.fg)
                     .clickable(enabled = channel != null) {
-                        channel?.let { openSupport(context, it.url) }
+                        channel?.let { openUrl(it.url) }
                     }
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,

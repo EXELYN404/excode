@@ -9,30 +9,42 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.exelyn.excode.ui.agent.AcpRegistry
+import com.exelyn.excode.ui.agent.AgentMark
+import com.exelyn.excode.ui.agent.BrandMark
+import com.exelyn.excode.ui.agent.agentTransports
 import com.exelyn.excode.ui.app.Approval
 import com.exelyn.excode.ui.app.ExcodeState
+import com.exelyn.excode.ui.app.SheetId
 import com.exelyn.excode.ui.theme.Excode
 import com.exelyn.excode.ui.theme.ExcodeShape
 import com.exelyn.excode.ui.theme.ExcodeType
@@ -49,7 +61,8 @@ fun Sheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val cap = maxHeight * 0.92f
         Box(
             Modifier
                 .fillMaxSize()
@@ -60,6 +73,7 @@ fun Sheet(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .heightIn(max = cap)
                 .clip(ExcodeShape.sheet)
                 .background(Excode.surface)
                 .border(1.dp, Color(0xFF252525), ExcodeShape.sheet),
@@ -97,7 +111,16 @@ fun Sheet(
 
 @Composable
 fun AgentSheet(state: ExcodeState) {
-    var tab by remember { mutableStateOf(0) }
+    val tab = state.agentTab
+    var query by remember { mutableStateOf("") }
+
+    val transports = remember(query) {
+        agentTransports.filter { matches(query, it.name, it.meta, it.summary) }
+    }
+    val catalogue = AcpRegistry.agents
+    val unpublished = catalogue.count { !it.supported }
+    var busy by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     Sheet(
         eyebrow = "UNIVERSAL AGENT",
@@ -105,58 +128,199 @@ fun AgentSheet(state: ExcodeState) {
         subtitle = "The bundled engine runs as-is. Any ACP agent or OpenAI-compatible provider can join it.",
         onClose = { state.agentSheet = false },
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0x0AFFFFFF))
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            listOf("Agents", "Providers").forEachIndexed { index, label ->
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (tab == index) Color(0x14FFFFFF) else Color.Transparent)
-                        .clickable { tab = index },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        style = ExcodeType.action,
-                        color = if (tab == index) Excode.fg else Excode.muted,
-                    )
-                }
-            }
-        }
+        AgentStatusRow(state)
+        SheetTabs(
+            labels = listOf("Agents", "Providers"),
+            selected = tab,
+            onSelect = { state.agentTab = it; query = "" },
+        )
 
         if (tab == 0) {
-            ExcodeState.agents.forEach { agent ->
+            val bundled = ExcodeState.bundledAgent
+            val bundledConnected = state.agent.name == bundled.name
+            PickRow(
+                title = bundled.name,
+                subtitle = bundled.detail,
+                actionLabel = if (bundledConnected) "Disconnect" else "Connect",
+                highlighted = bundledConnected,
+                mark = "excode_app_icon",
+                glyph = "sparkle",
+                onClick = {
+                    state.selectAgent(if (bundledConnected) "No agent connected" else bundled.name, bundled.detail)
+                },
+            )
+            catalogue.forEach { agent ->
                 val connected = state.agent.name == agent.name
+                val action = when {
+                    connected -> "Disconnect"
+                    !agent.supported -> "No build"
+                    busy == agent.id -> "Installing…"
+                    busy == "connect:" + agent.id -> "Connecting…"
+                    else -> "Install"
+                }
                 PickRow(
                     title = agent.name,
-                    subtitle = agent.detail,
-                    actionLabel = if (connected) "Disconnect" else "Connect",
+                    subtitle = agent.summary,
+                    actionLabel = action,
                     highlighted = connected,
+                    mark = agent.mark,
+                    logoSize = 26,
+                    badge = if (connected) null else "Catalog",
+                    dimmed = !agent.supported,
                     onClick = {
-                        state.selectAgent(if (connected) "No agent connected" else agent.name, agent.detail)
+                        if (!agent.supported) return@PickRow
+                        busy = agent.id
+                        scope.launch {
+                            delay(900)
+                            busy = "connect:" + agent.id
+                            delay(450)
+                            busy = null
+                            state.selectAgent(agent.name, agent.meta)
+                            state.sheet = SheetId.AgentConfig
+                        }
                     },
                 )
             }
+            if (unpublished > 0) {
+                Text(
+                    "$unpublished agents publish no build for this platform.",
+                    style = ExcodeType.caption,
+                    color = Color(0xFF777777),
+                )
+            }
         } else {
-            com.exelyn.excode.ui.agent.presets.forEach { preset ->
+            SheetSearch(query, "Search providers") { query = it }
+            transports.forEach { preset ->
+                val connected = state.agent.name == preset.name
                 PickRow(
                     title = preset.name,
-                    subtitle = preset.summary,
-                    actionLabel = "Configure",
-                    onClick = { state.selectAgent(preset.name, preset.summary) },
+                    subtitle = preset.meta,
+                    actionLabel = null,
+                    checked = connected,
+                    highlightOnCheck = false,
+                    mark = preset.brand?.let { "brand_$it" },
+                    glyph = preset.glyph,
+                    onClick = {
+                        state.selectAgent(preset.name, preset.meta)
+                        state.sheet = SheetId.AgentConfig
+                    },
                 )
             }
         }
         Box(Modifier.height(8.dp))
     }
+}
+
+@Composable
+private fun AgentStatusRow(state: ExcodeState) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        val connected = state.agent.name != "No agent connected"
+        if (connected) {
+            Dot(Color(0xFF5FD08A), 5.dp)
+            Text(
+                state.agent.name,
+                style = ExcodeType.caption.copy(fontSize = 11.5.sp),
+                color = Excode.fg,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "Disconnect",
+                style = ExcodeType.caption.copy(fontSize = 11.5.sp),
+                color = Excode.muted,
+                modifier = Modifier
+                    .clickable {
+                        state.selectAgent("No agent connected", "Bundled engine · no setup")
+                    }
+                    .padding(2.dp),
+            )
+        } else {
+            Text(
+                "No agent connected",
+                style = ExcodeType.caption.copy(fontSize = 11.5.sp),
+                color = Color(0xFF777777),
+            )
+        }
+    }
+}
+
+private fun matches(query: String, vararg fields: String): Boolean {
+    if (query.isBlank()) return true
+    val needle = query.trim().lowercase()
+    return fields.any { it.lowercase().contains(needle) }
+}
+
+@Composable
+private fun SheetTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0x0AFFFFFF))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        labels.forEachIndexed { index, label ->
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (selected == index) Color(0x14FFFFFF) else Color.Transparent)
+                    .clickable { onSelect(index) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    style = ExcodeType.action,
+                    color = if (selected == index) Excode.fg else Excode.muted,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetSearch(query: String, placeholder: String, onChange: (String) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0x0AFFFFFF))
+            .padding(horizontal = 9.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Glyph("search", Excode.subtle, 15)
+        BasicTextField(
+            value = query,
+            onValueChange = onChange,
+            textStyle = ExcodeType.caption.copy(color = Excode.fg, fontSize = 11.5.sp),
+            cursorBrush = SolidColor(Excode.fg),
+            modifier = Modifier.weight(1f),
+            decorationBox = { inner ->
+                if (query.isEmpty()) {
+                    Text(placeholder, style = ExcodeType.caption.copy(fontSize = 11.5.sp), color = Excode.subtle)
+                }
+                inner()
+            },
+        )
+        Text("/", style = ExcodeType.monoText.copy(fontSize = 10.sp), color = Color(0xFF5C5C5C))
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text,
+        style = ExcodeType.eyebrow,
+        color = Color(0xFF777777),
+        modifier = Modifier.padding(top = 4.dp),
+    )
 }
 
 @Composable
@@ -181,7 +345,7 @@ fun RunSheet(state: ExcodeState) {
             Box(
                 Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)).background(Color(0x14FFFFFF)),
                 contentAlignment = Alignment.Center,
-            ) { Glyph("cpu", Excode.fg, 15) }
+            ) { AgentMark(state.agent.mark, state.agent.name, 16, "cpu") }
             Column(Modifier.weight(1f)) {
                 Text("AGENT", style = ExcodeType.eyebrow, color = Color(0xFF777777))
                 Text(state.agent.name, style = ExcodeType.action, color = Excode.fg)
@@ -205,14 +369,18 @@ fun RunSheet(state: ExcodeState) {
                 Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)).background(Color(0x14FFFFFF)),
                 contentAlignment = Alignment.Center,
             ) { Glyph("cpu", Excode.fg, 15) }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(state.model, style = ExcodeType.action, color = Excode.fg)
-                Text("loaded on this device", style = ExcodeType.caption, color = Color(0xFF777777))
+                Text(
+                    if (state.model in state.models) "on this device" else "reported by the agent",
+                    style = ExcodeType.monoText.copy(fontSize = 9.5.sp),
+                    color = Color(0xFF777777),
+                )
             }
             Glyph("chevron-down", Excode.muted, 13)
         }
         Text(
-            "1 models available on this device.",
+            "${state.models.size} models available on this device.",
             style = ExcodeType.caption,
             color = Color(0xFF777777),
             modifier = Modifier.padding(top = 2.dp),
@@ -247,39 +415,73 @@ fun RunSheet(state: ExcodeState) {
 internal fun PickRow(
     title: String,
     subtitle: String,
-    actionLabel: String,
+    actionLabel: String?,
     highlighted: Boolean = false,
+    mark: String? = null,
+    glyph: String = "sparkle",
+    dimmed: Boolean = false,
+    badge: String? = null,
+    checked: Boolean = false,
+    highlightOnCheck: Boolean = true,
+    logoSize: Int = 36,
     onClick: () -> Unit,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(if (highlighted) Color(0x10FFFFFF) else Color(0x05FFFFFF))
+            .background(if (highlighted || (checked && highlightOnCheck)) Color(0x10FFFFFF) else Color(0x05FFFFFF))
             .border(1.dp, if (highlighted) Color(0xFF2A2A2A) else Color(0xFF1E1E1E), RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.size(26.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x14FFFFFF))) {
-            Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { Glyph("sparkle", Excode.fg, 14) }
+        if (mark != null && mark.startsWith("brand_")) {
+            BrandMark(mark.removePrefix("brand_"), title, logoSize)
+        } else {
+            Box(
+                Modifier.size(if (logoSize > 26) 36.dp else 26.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFF111111)),
+                contentAlignment = Alignment.Center,
+            ) { AgentMark(mark, title, 15, glyph) }
         }
-        Text(
-            title,
-            style = ExcodeType.action.copy(fontWeight = FontWeight.SemiBold),
-            color = Excode.fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(110.dp),
-        )
+        Row(
+            Modifier.width(110.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(
+                title,
+                style = ExcodeType.action.copy(fontWeight = FontWeight.SemiBold),
+                color = if (dimmed) Excode.muted else Excode.fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (badge != null) {
+                Text(
+                    badge,
+                    style = ExcodeType.caption.copy(fontSize = 9.sp),
+                    color = Color(0xFF9A9A9A),
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0x0FFFFFFF))
+                        .border(1.dp, Color(0xFF2A2A2A), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
+        }
         Text(
             subtitle,
             style = ExcodeType.bodySmall,
-            color = Excode.muted,
+            color = if (dimmed) Color(0xFF5C5C5C) else Excode.muted,
             maxLines = 2,
             modifier = Modifier.weight(1f),
         )
+        if (checked) {
+            Glyph("check", Excode.muted, 14)
+        } else if (actionLabel != null) {
         Box(
             Modifier
                 .height(28.dp)
@@ -295,6 +497,7 @@ internal fun PickRow(
                 color = if (highlighted) Excode.muted else Excode.base,
                 maxLines = 1,
             )
+        }
         }
     }
 }

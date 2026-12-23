@@ -99,6 +99,26 @@ device, not of the design: status bar insets, OEM font scaling, and the way Skia
 hints glyphs on the target screen. They are verified once on hardware, not on
 every review.
 
+## The live preview
+
+The gallery answers "does this screen look right". The live preview answers "does
+this screen behave right", because it runs the same composables in the browser.
+
+```bash
+python3 scripts/preview-web.py --build --port 12001
+```
+
+The `preview` module compiles `android/app/src/main/java/com/exelyn/excode/ui/`
+to wasmJs and supplies the platform bindings the app normally gets from Android:
+preferences on `localStorage`, bundled fonts, image resources, and a shell that
+answers the commands the terminal pane demonstrates. No screen is re-implemented
+for the browser, so the preview cannot drift from the app. It is a review surface
+for interaction, not a substitute for the recorded renders; approvals are still
+recorded against the gallery.
+
+`?pane=explorer|editor|shell|agent` opens the workspace on a panel, and
+`?reset=1` clears the stored onboarding flag.
+
 ## The web mock
 
 `design/web-mock/` is a browser client from the earlier design phase. It is kept

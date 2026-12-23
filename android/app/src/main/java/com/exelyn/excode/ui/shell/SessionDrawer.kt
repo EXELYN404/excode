@@ -80,6 +80,14 @@ fun SessionDrawer(state: ExcodeState) {
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                if (state.sessions.isEmpty()) {
+                    Text(
+                        "No conversations yet. Send a prompt and it will be saved here.",
+                        style = ExcodeType.bodySmall,
+                        color = Color(0xFF777777),
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
                 state.sessions.forEach { session ->
                     SessionRow(session) { state.drawer = false }
                 }

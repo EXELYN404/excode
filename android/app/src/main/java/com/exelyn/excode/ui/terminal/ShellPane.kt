@@ -18,8 +18,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,8 +37,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.exelyn.excode.core.CoreBridge
-import com.exelyn.excode.core.TerminalSession
 import com.exelyn.excode.ui.shell.Hairline
 import com.exelyn.excode.ui.shell.KeyToken
 import com.exelyn.excode.ui.shell.SpecialKey
@@ -50,6 +46,7 @@ import com.exelyn.excode.ui.theme.ExcodeMetrics
 import com.exelyn.excode.ui.theme.ExcodeType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.exelyn.excode.ui.env.LocalEnv
 
 private const val CTRL_PREFIX = "\u0000ctrl:"
 
@@ -64,11 +61,11 @@ private data class Line(val text: String, val kind: Kind) {
 }
 
 @Composable
-fun ShellPane(core: CoreBridge, onKeySink: ((KeyToken) -> Unit) -> Unit) {
+fun ShellPane(onKeySink: ((KeyToken) -> Unit) -> Unit) {
+    val env = LocalEnv.current
     val lines = remember { mutableStateListOf<Line>() }
     var input by remember { mutableStateOf(TextFieldValue("")) }
     val listState = rememberLazyListState()
-    val main = remember { Handler(Looper.getMainLooper()) }
     var running by remember { mutableStateOf(false) }
     var carry by remember { mutableStateOf("") }
     var box by remember { mutableStateOf(IntSize.Zero) }
@@ -78,26 +75,20 @@ fun ShellPane(core: CoreBridge, onKeySink: ((KeyToken) -> Unit) -> Unit) {
     val cols = if (box.width > 0) (box.width / density / 7.2f).toInt().coerceIn(20, 300) else 100
     val rows = if (box.height > 0) (box.height / density / 18.6f).toInt().coerceIn(6, 200) else 30
 
+    // The platform hands output back on the interface thread, so the panel
+    // only has to turn slices into whole lines.
     val session = remember {
-        TerminalSession(
-            core = core,
+        env.newShell(
             onData = { chunk ->
-                main.post {
-                    // Output arrives in arbitrary slices; a line is only shown
-                    // once it is complete, and the remainder waits for the next
-                    // slice.
-                    val parts = (carry + chunk).split("\n")
-                    carry = parts.last()
-                    parts.dropLast(1).forEach { text ->
-                        if (text.isNotBlank()) lines += Line(text.trimEnd(), Line.Kind.Output)
-                    }
+                val parts = (carry + chunk).split("\n")
+                carry = parts.last()
+                parts.dropLast(1).forEach { text ->
+                    if (text.isNotBlank()) lines += Line(text.trimEnd(), Line.Kind.Output)
                 }
             },
             onExit = { code ->
-                main.post {
-                    lines += Line("session closed \u00B7 exit $code", Line.Kind.Muted)
-                    running = false
-                }
+                lines += Line("session closed \u00B7 exit $code", Line.Kind.Muted)
+                running = false
             },
         )
     }
@@ -143,7 +134,7 @@ fun ShellPane(core: CoreBridge, onKeySink: ((KeyToken) -> Unit) -> Unit) {
 
     LaunchedEffect(Unit) {
         onKeySink(sink)
-        running = withContext(Dispatchers.IO) { session.start(rows = rows, cols = cols) }
+        running = withContext(Dispatchers.Default) { session.start(rows = rows, cols = cols) }
         if (!running) lines += Line("ash: engine session unavailable", Line.Kind.Muted)
     }
     LaunchedEffect(running, rows, cols) { if (running) session.resize(rows, cols) }
