@@ -104,5 +104,12 @@ explains the reasoning and the code that implements each one.
 - Credentials are stored in the Keystore envelope, attached only to endpoints
   allowed by `AgentEndpointPolicy`, and scrubbed by the redactor before they
   reach a log, a transcript or the interface.
+- Agent endpoints are validated when the user saves them (`AgentConfigStore`),
+  not when a key is attached: `https://` or loopback `http://` for REST, app
+  storage for a socket, a relative path inside app storage for a CLI binary.
+- Workspace content that reaches an agent is fenced with a per-turn nonce, so a
+  file cannot close the fence early by containing the marker.
 - New tests for a security control are part of the change that adds the control;
   `android/app/src/test/java/com/exelyn/excode/core` holds the current set.
+- The engine changes only pass review with `python3 scripts/check_lyn.py`
+  reporting no problems; CI runs it on every pull request.

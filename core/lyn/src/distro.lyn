@@ -8,13 +8,17 @@
 // the host pinned in INDEX, which is the trust anchor: the index is not
 // separately signature-verified.
 use core::archive
+use core::cache
 use core::crypto
 use core::fs
+use core::net
 use core::process
+use core::mem::Vec
 use core::text
 
 pub const ROOTFS: str = "/data/data/com.exelyn.excode/files/userspace"
 pub const INDEX: str = "https://userspace.exelyn.dev/index.json"
+const PUBLISHER: str = "https://userspace.exelyn.dev/"
 const STAGING: str = "staging"
 const MAX_ARCHIVE: u64 = 512 * 1024 * 1024
 
@@ -49,9 +53,27 @@ pub fn install(params: ipc::Params) -> ipc::Reply {
         return ipc::Reply::error("bad_package_name")
     }
 
-    let entry = index_of(name) or return ipc::Reply::error("unknown_package")
-    if entry.sha256.len() != 64 {
+    let index = cache::get(INDEX) or cache::stale(INDEX)
+    let mut known = false
+    let mut digest = ""
+    let mut url = ""
+    for entry in index.packages {
+        if entry.name == name {
+            known = true
+            digest = entry.sha256
+            url = entry.url
+        }
+    }
+    if !known {
+        return ipc::Reply::error("unknown_package")
+    }
+    if digest.len() != 64 {
         return ipc::Reply::error("unpinned_package")
+    }
+    // A poisoned index must not be able to redirect the download at another
+    // host: archives are fetched only from the host that publishes the index.
+    if !text::starts_with(url, PUBLISHER) {
+        return ipc::Reply::error("untrusted_source")
     }
 
     // Fresh staging directory per install: a failed or tampered archive never
@@ -61,14 +83,14 @@ pub fn install(params: ipc::Params) -> ipc::Reply {
     fs::mkdir_all(staging) or return ipc::Reply::error("unwritable")
 
     let archive_path = staging + "/" + name + ".tar.zst"
-    let stream = net::get(entry.url, MAX_ARCHIVE) or return ipc::Reply::error("fetch_failed")
+    let stream = net::get(url, MAX_ARCHIVE) or return ipc::Reply::error("fetch_failed")
     if !archive::save(stream, archive_path, MAX_ARCHIVE) {
         fs::remove_all(staging)
         return ipc::Reply::error("fetch_failed")
     }
 
     // Digest check before any byte is unpacked.
-    if crypto::sha256_file(archive_path) != entry.sha256 {
+    if crypto::sha256_file(archive_path) != digest {
         fs::remove_all(staging)
         return ipc::Reply::error("digest_mismatch")
     }

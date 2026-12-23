@@ -13,6 +13,7 @@ enum class Pane(val label: String, val icon: String) {
     Explorer("Explorer", "files"),
     Editor("Editor", "code"),
     Shell("Exelyn Shell", "terminal"),
+    Agent("Agent", "cpu"),
 }
 
 enum class Approval(val label: String) {

@@ -30,6 +30,22 @@ jobs:
       - name: Test
         run: npm test
 
+  engine:
+    name: Engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The Lyn toolchain is not published, so the sources are checked
+      # statically: module registration, bracket balance, cross-module calls,
+      # missing imports, and client/engine method and event parity.
+      - name: Check engine sources
+        run: python3 scripts/check_lyn.py
+
   rust:
     name: Rust
     runs-on: ubuntu-latest

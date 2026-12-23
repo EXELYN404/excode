@@ -15,6 +15,7 @@ controls that mitigate them, and where each control lives.
 | Agent transport policy | `core/lyn/src/agent.lyn`, `android/…/core/AgentEndpointPolicy.kt` |
 | Event filtering | `core/lyn/src/agent.lyn`, `android/…/core/EventPolicy.kt` |
 | Credentials | `core/lyn/src/secrets.lyn`, `android/…/core/Redaction.kt`, `android/…/core/SecureStore.kt` |
+| Agent configuration | `android/…/core/AgentConfigStore.kt`, `android/…/core/AgentEndpointPolicy.kt` |
 | Process launch | `android/…/core/CoreService.kt` |
 | Package installs | `core/lyn/src/distro.lyn`, `core/lyn/src/models.lyn` |
 
@@ -155,20 +156,37 @@ These are the parts of the model that are specified and coded but not yet proven
 end to end. They are listed so that a reviewer can weigh them rather than assume
 the whole surface is closed.
 
-- The engine sources have not been run through the Lyn toolchain in CI yet.
-  `core/lyn/tests/sandbox_test.lyn` and `secrets_test.lyn` define the expected
-  behaviour but require `lyn test core/lyn` to execute.
-- `SecureStore` and `AgentEndpointPolicy` guard the agent transport. The preset
-  form in the agent pane does not persist values yet, so there is no live
-  credential path to protect and no call site beyond the tests.
-- Package index signature verification is not implemented; the pinned host's TLS
-  certificate is the trust anchor.
+- The engine sources have not been run through the Lyn toolchain; the toolchain
+  is not published. `scripts/check_lyn.py` (run in CI) checks module
+  registration, bracket balance, cross-module calls, missing imports, and
+  client/engine method and event parity, and `core/lyn/tests/*.lyn` state the
+  expected runtime behaviour for `lyn test core/lyn` once a toolchain is
+  available.
+- Package index signature verification is not implemented. The index is fetched
+  over TLS from a pinned host, and archives must additionally resolve under that
+  same host, so a poisoned index cannot redirect a download, but the certificate
+  remains the only anchor for the index content itself.
 - On-device behaviour of `lstat` ownership checks, `SO_PEERCRED`, `chmod` and
   launching from `nativeLibraryDir` is covered by unit tests that inject
-  synthetic stat values. Device verification follows the first engine build.
-- Prompt-injection fencing and the "no capability delegated" rule depend on the
-  ACP implementation in `agent.lyn`, which has not been exercised against a
-  live agent yet.
+  synthetic stat values. Device verification follows the first engine build and
+  requires hardware that this project has not yet exercised in CI.
+- Prompt-injection fencing is implemented in `agent.lyn` (per-turn nonce, system
+  rule, no filesystem or terminal capability delegated to the agent) but has not
+  been exercised against a live agent.
+
+## Agent configuration at entry time
+
+An endpoint is validated when the user saves it, not when a key is attached:
+
+- REST base URLs must be `https://`, or plain `http://` on a loopback host.
+  URLs with embedded credentials are refused, as are control characters.
+- Socket endpoints must be a path inside app storage.
+- CLI binaries must be a path relative to app storage, so the form cannot name
+  `/system/bin/sh`.
+- The credential field is written to `SecureStore`; every other field is written
+  to ordinary preferences. A refused save stores nothing.
+
+## Reporting
 
 ## Reporting
 

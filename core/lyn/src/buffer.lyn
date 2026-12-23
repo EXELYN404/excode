@@ -1,5 +1,6 @@
 // Text buffer: piece table over the original document plus one append log.
 // Edits never copy the document; the text is materialised once, on save.
+use core::fs
 use core::mem::Vec
 
 const APPEND_CHUNK: usize = 64 * 1024

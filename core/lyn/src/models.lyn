@@ -51,7 +51,9 @@ pub struct Runtime {
     key: str,
 }
 
-/// Hosts the weight host resolves to. A redirect outside this list is refused.
+/// Hosts a weight download may start from. The request itself must be https on
+/// one of these hosts; the pinned digest, not the host, is what guarantees the
+/// bytes, so a redirect can change the host but never the accepted content.
 const DOWNLOAD_HOSTS: [str] = [
     "huggingface.co",
     "cdn-lfs.huggingface.co",

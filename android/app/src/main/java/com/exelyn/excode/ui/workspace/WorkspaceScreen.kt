@@ -41,6 +41,8 @@ import com.exelyn.excode.ui.app.ExcodeState
 import com.exelyn.excode.ui.app.Pane
 import com.exelyn.excode.ui.editor.EditorPane
 import com.exelyn.excode.ui.explorer.ExplorerPane
+import com.exelyn.excode.core.AgentConfigStore
+import com.exelyn.excode.ui.agent.AgentPane
 import com.exelyn.excode.ui.home.HomePane
 import com.exelyn.excode.ui.settings.SettingsState
 import com.exelyn.excode.ui.settings.SettingsSurface
@@ -62,7 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 /** Shell chrome: title bar, panes, extra keys, status bar and overlays. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun WorkspaceScreen(state: ExcodeState, core: CoreBridge) {
+fun WorkspaceScreen(state: ExcodeState, core: CoreBridge, agents: AgentConfigStore) {
     var keySink by remember { mutableStateOf<(KeyToken) -> Unit>({}) }
     val pager = rememberPagerState(initialPage = state.pane.ordinal) { Pane.entries.size }
     val context: Context = LocalContext.current
@@ -87,6 +89,7 @@ fun WorkspaceScreen(state: ExcodeState, core: CoreBridge) {
                     Pane.Explorer -> ExplorerPane(core = core, onOpen = { state.pane = Pane.Editor })
                     Pane.Editor -> EditorPane(core = core, onKeySink = { keySink = it })
                     Pane.Shell -> ShellPane(core = core, onKeySink = { keySink = it })
+                    Pane.Agent -> AgentPane(core = core, store = agents)
                 }
             }
             if (WindowInsets.isImeVisible) ExtraKeysBar(onKey = { keySink(it) })

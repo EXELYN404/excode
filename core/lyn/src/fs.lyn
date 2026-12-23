@@ -2,6 +2,7 @@
 // the workspace root by `sandbox`, which rejects absolute paths, `..` escapes,
 // symbolic links and locations that execute code on load.
 use core::fs as vfs
+use core::text
 use core::path
 
 const MAX_READ: usize = 8 * 1024 * 1024

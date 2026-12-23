@@ -6,7 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.exelyn.excode.core.AgentConfigStore
 import com.exelyn.excode.core.CoreBridge
+import com.exelyn.excode.core.SecureStore
 import com.exelyn.excode.ui.app.ExcodeState
 import com.exelyn.excode.ui.app.Pane
 import com.exelyn.excode.ui.onboarding.ConnectScreen
@@ -38,6 +40,10 @@ class ScreenShots {
         uid = android.os.Process.myUid(),
     )
 
+    private val agents by lazy {
+        AgentConfigStore(compose.activity, SecureStore(compose.activity, plainEnvelope()))
+    }
+
     @Test
     fun welcome() = render("welcome") {
         WelcomeScreen(
@@ -65,42 +71,55 @@ class ScreenShots {
 
     @Test
     fun workspaceHome() = render("workspace-home") {
-        WorkspaceScreen(state = ExcodeState(compose.activity), core = core)
+        WorkspaceScreen(state = ExcodeState(compose.activity), core = core, agents = agents)
     }
 
     @Test
     fun workspaceExplorer() = render("workspace-explorer") {
         val state = ExcodeState(compose.activity)
         state.pane = Pane.Explorer
-        WorkspaceScreen(state = state, core = core)
+        WorkspaceScreen(state = state, core = core, agents = agents)
     }
 
     @Test
     fun workspaceEditor() = render("workspace-editor") {
         val state = ExcodeState(compose.activity)
         state.pane = Pane.Editor
-        WorkspaceScreen(state = state, core = core)
+        WorkspaceScreen(state = state, core = core, agents = agents)
     }
 
     @Test
     fun workspaceShell() = render("workspace-shell") {
         val state = ExcodeState(compose.activity)
         state.pane = Pane.Shell
-        WorkspaceScreen(state = state, core = core)
+        WorkspaceScreen(state = state, core = core, agents = agents)
+    }
+
+    @Test
+    fun workspaceAgent() = render("workspace-agent") {
+        val state = ExcodeState(compose.activity)
+        state.pane = Pane.Agent
+        WorkspaceScreen(state = state, core = core, agents = agents)
     }
 
     @Test
     fun agentSheet() = render("sheet-agent") {
         val state = ExcodeState(compose.activity)
         state.agentSheet = true
-        WorkspaceScreen(state = state, core = core)
+        WorkspaceScreen(state = state, core = core, agents = agents)
     }
 
     @Test
     fun runSheet() = render("sheet-run") {
         val state = ExcodeState(compose.activity)
         state.runSheet = true
-        WorkspaceScreen(state = state, core = core)
+        WorkspaceScreen(state = state, core = core, agents = agents)
+    }
+
+    /** Seals nothing: the renderer only needs a working envelope. */
+    private fun plainEnvelope() = object : SecureStore.Envelope {
+        override fun seal(plain: String): String = "test:$plain"
+        override fun open(sealed: String): String = sealed.removePrefix("test:")
     }
 
     private fun render(name: String, content: @Composable () -> Unit) {

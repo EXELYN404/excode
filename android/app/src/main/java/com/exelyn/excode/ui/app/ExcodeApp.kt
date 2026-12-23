@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.exelyn.excode.R
+import com.exelyn.excode.core.AgentConfigStore
 import com.exelyn.excode.core.CoreBridge
 import com.exelyn.excode.ui.onboarding.ConnectScreen
 import com.exelyn.excode.ui.onboarding.WelcomeScreen
@@ -30,7 +31,7 @@ import kotlinx.coroutines.delay
 
 /** Root of the app: splash, onboarding, workspace. */
 @Composable
-fun ExcodeApp(core: CoreBridge, state: ExcodeState, version: String) {
+fun ExcodeApp(core: CoreBridge, state: ExcodeState, version: String, agents: AgentConfigStore) {
     LaunchedEffect(Unit) {
         delay(600)
         state.splashDone()
@@ -52,7 +53,7 @@ fun ExcodeApp(core: CoreBridge, state: ExcodeState, version: String) {
                 )
             }
 
-            Stage.Workspace -> WorkspaceScreen(state = state, core = core)
+            Stage.Workspace -> WorkspaceScreen(state = state, core = core, agents = agents)
         }
     }
 }

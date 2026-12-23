@@ -19,6 +19,29 @@ import java.io.InputStream
  * working directory inside app storage. It is started from `nativeLibraryDir`,
  * which keeps it compatible with the platform's execute-only-mapped-files rule.
  */
+/** The only variables the engine sees; nothing is inherited from the app. */
+internal fun coreEnvironment(
+    files: File,
+    cache: File,
+    libDir: File,
+    home: File,
+    runtime: File,
+): Map<String, String> {
+    val userspace = File(files, "userspace")
+    val path = listOf(File(userspace, "bin"), File(userspace, "usr/bin"), File("/system/bin"))
+        .joinToString(":") { it.path }
+    return mapOf(
+        "PATH" to path,
+        "HOME" to home.path,
+        "TMPDIR" to File(cache, "tmp").path,
+        "EXCODE_RUN_DIR" to runtime.path,
+        "EXCODE_WORKSPACE" to File(files, "workspace").path,
+        "LD_LIBRARY_PATH" to libDir.path,
+        "LANG" to "C.UTF-8",
+        "TZ" to "UTC",
+    )
+}
+
 class CoreService : Service() {
     private var process: Process? = null
 
@@ -39,22 +62,11 @@ class CoreService : Service() {
         val home = PrivateFiles.ensureDir(File(filesDir, "home"))
         val runtime = PrivateFiles.ensureDir(File(filesDir, "run"))
         val temp = PrivateFiles.ensureDir(File(cacheDir, "tmp"))
-        val userspace = File(filesDir, "userspace").path
-        val path = listOf("$userspace/bin", "$userspace/usr/bin", "/system/bin")
-            .joinToString(":") { File(it).path }
+        val env = coreEnvironment(filesDir, cacheDir, libDir, home, runtime)
 
         return runCatching {
             val builder = ProcessBuilder(binary.absolutePath).directory(filesDir)
-            val env = builder.environment()
-            env.clear()
-            env["PATH"] = path
-            env["HOME"] = home.path
-            env["TMPDIR"] = temp.path
-            env["EXCODE_RUN_DIR"] = runtime.path
-            env["EXCODE_WORKSPACE"] = File(filesDir, "workspace").path
-            env["LD_LIBRARY_PATH"] = libDir.path
-            env["LANG"] = "C.UTF-8"
-            env["TZ"] = "UTC"
+            builder.environment().apply { clear(); putAll(env) }
             builder.redirectErrorStream(true)
 
             val started = builder.start()

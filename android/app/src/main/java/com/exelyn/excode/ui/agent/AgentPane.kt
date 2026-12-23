@@ -1,6 +1,7 @@
 package com.exelyn.excode.ui.agent
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -20,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,7 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
+import com.exelyn.excode.core.AgentConfigStore
 import com.exelyn.excode.core.CoreBridge
 import com.exelyn.excode.core.WorkspaceGuard
 import com.exelyn.excode.ui.shell.Dot
@@ -45,8 +49,15 @@ private sealed interface Turn {
 }
 
 @Composable
-fun AgentPane(core: CoreBridge) {
-    var agents by remember { mutableStateOf(defaultAgents) }
+fun AgentPane(core: CoreBridge, store: AgentConfigStore) {
+    var saved by remember { mutableStateOf(store.instances()) }
+    var agents by remember {
+        mutableStateOf(
+            saved.takeIf { it.isNotEmpty() }
+                ?.mapIndexed { index, item -> AgentInstance(item.id, item.id, transportOf(item.transport), active = index == 0) }
+                ?: defaultAgents,
+        )
+    }
     var adding by remember { mutableStateOf(false) }
     val turns = remember {
         mutableStateOf<List<Turn>>(
@@ -96,7 +107,17 @@ fun AgentPane(core: CoreBridge) {
         Hairline()
 
         if (adding) {
-            PresetPicker(onDismiss = { adding = false })
+            PresetForm(
+                store = store,
+                onCancel = { adding = false },
+                onSaved = { instance ->
+                    saved = store.instances()
+                    agents = agents
+                        .filterNot { it.id == instance.id }
+                        .map { it.copy(active = false) } + instance.copy(active = true)
+                    adding = false
+                },
+            )
         }
 
         LazyColumn(
@@ -177,30 +198,157 @@ private fun AgentChip(agent: AgentInstance, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PresetPicker(onDismiss: () -> Unit) {
+private fun PresetForm(
+    store: AgentConfigStore,
+    onCancel: () -> Unit,
+    onSaved: (AgentInstance) -> Unit,
+) {
+    var preset by remember { mutableStateOf<AgentPreset?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
     Column(Modifier.fillMaxWidth().background(Excode.raised).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("ADD AGENT", style = ExcodeType.caption.copy(color = Excode.subtle))
-        presets.forEach { preset ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(Excode.hover)
-                    .clickable(onClick = onDismiss)
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Glyph(GlyphKind.Agent, preset.transport.accent, 16)
-                Column(Modifier.weight(1f)) {
-                    Text(preset.name, style = ExcodeType.label.copy(color = Excode.fg))
-                    Text(preset.summary, style = ExcodeType.caption.copy(color = Excode.subtle))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (preset == null) "ADD AGENT" else preset!!.name.uppercase(),
+                style = ExcodeType.caption.copy(color = Excode.subtle),
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "Cancel",
+                style = ExcodeType.caption.copy(color = Excode.muted),
+                modifier = Modifier.clickable(onClick = onCancel).padding(4.dp),
+            )
+        }
+
+        val chosen = preset
+        if (chosen == null) {
+            presets.forEach { item ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Excode.hover)
+                        .clickable { preset = item; error = null }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Glyph(GlyphKind.Agent, item.transport.accent, 16)
+                    Column(Modifier.weight(1f)) {
+                        Text(item.name, style = ExcodeType.label.copy(color = Excode.fg))
+                        Text(item.summary, style = ExcodeType.caption.copy(color = Excode.subtle))
+                    }
+                    Text(item.transport.label, style = ExcodeType.caption.copy(color = item.transport.accent))
                 }
-                Text(preset.transport.label, style = ExcodeType.caption.copy(color = preset.transport.accent))
             }
+        } else {
+            Text(chosen.summary, style = ExcodeType.caption.copy(color = Excode.subtle))
+            AgentFieldForm(
+                preset = chosen,
+                error = error,
+                onSave = { values ->
+                    val id = values["name"].orEmpty().ifBlank { chosen.id }
+                    val result = store.save(id, chosen.id, transportKey(chosen.transport), values)
+                    if (result == null) {
+                        error = null
+                        onSaved(AgentInstance(id, id, chosen.transport, active = true))
+                    } else {
+                        error = result
+                    }
+                },
+            )
         }
     }
     Hairline()
+}
+
+@Composable
+private fun AgentFieldForm(
+    preset: AgentPreset,
+    error: String?,
+    onSave: (Map<String, String>) -> Unit,
+) {
+    val values = remember(preset.id) { mutableStateMapOf<String, String>() }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AgentField(values, "name", "Name", preset.id)
+        preset.fields.forEach { field -> AgentField(values, field.key, field.label, field.hint) }
+        if (error != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Glyph(GlyphKind.Shield, Excode.red, 12)
+                Text(guardMessage(error), style = ExcodeType.caption.copy(color = Excode.red))
+            }
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(Excode.purple.copy(alpha = 0.18f))
+                .border(1.dp, Excode.purple.copy(alpha = 0.4f), RoundedCornerShape(9.dp))
+                .clickable { onSave(values.toMap()) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Save agent", style = ExcodeType.label.copy(color = Excode.fg))
+        }
+    }
+}
+
+@Composable
+private fun AgentField(values: MutableMap<String, String>, key: String, label: String, hint: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = ExcodeType.caption.copy(color = Excode.muted))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Excode.editor)
+                .border(1.dp, Excode.line, RoundedCornerShape(8.dp))
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            BasicTextField(
+                value = values[key].orEmpty(),
+                onValueChange = { values[key] = it },
+                singleLine = true,
+                textStyle = ExcodeType.codeSmall.copy(color = Excode.fg),
+                cursorBrush = SolidColor(Excode.purple),
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { inner ->
+                    Box {
+                        if (values[key].isNullOrEmpty()) {
+                            Text(hint, style = ExcodeType.codeSmall.copy(color = Excode.subtle.copy(alpha = 0.6f)))
+                        }
+                        inner()
+                    }
+                },
+            )
+        }
+    }
+}
+
+private fun transportKey(transport: AgentTransport): String = when (transport) {
+    AgentTransport.Cli -> "cli"
+    AgentTransport.Rest -> "rest"
+    AgentTransport.Socket -> "socket"
+}
+
+private fun transportOf(key: String): AgentTransport = when (key) {
+    "cli" -> AgentTransport.Cli
+    "socket" -> AgentTransport.Socket
+    else -> AgentTransport.Rest
+}
+
+private fun guardMessage(code: String): String = when (code) {
+    "endpoint_missing" -> "Enter an endpoint"
+    "endpoint_refused" -> "Refused: use https:// or a loopback address"
+    "binary_missing" -> "Enter the binary path inside the app storage"
+    "binary_outside_app" -> "Refused: binary must be relative to app storage"
+    "control_character" -> "Refused: control character in value"
+    "value_too_long" -> "Value is too long"
+    "secret_too_long" -> "Key is too long"
+    "bad_id" -> "Give the agent a name with letters, digits, dot, dash or underscore"
+    else -> "Refused: $code"
 }
 
 @Composable

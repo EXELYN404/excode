@@ -272,6 +272,16 @@ lyn build core/lyn --release        # → excode-core (aarch64-linux-android)
 lyn test  core/lyn
 ```
 
+The toolchain is not published, so CI checks the engine sources statically:
+module registration, bracket balance, cross-module calls, missing imports, and
+parity between the methods and events the UI uses and the ones `dispatch`
+serves.
+
+```bash
+python3 scripts/check_lyn.py        # engine sources
+python3 scripts/verify_models.py    # pinned model digests against the publisher
+```
+
 ## Adding a custom agent
 
 An agent is a JSON descriptor. Open **Configure Agent → Custom Agent**, pick a
