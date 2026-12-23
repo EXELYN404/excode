@@ -11,8 +11,10 @@ import com.exelyn.excode.core.CoreBridge
 import com.exelyn.excode.core.SecureStore
 import com.exelyn.excode.ui.app.ExcodeState
 import com.exelyn.excode.ui.app.Pane
+import com.exelyn.excode.ui.app.SheetId
 import com.exelyn.excode.ui.onboarding.ConnectScreen
 import com.exelyn.excode.ui.onboarding.WelcomeScreen
+import com.exelyn.excode.ui.settings.SettingsPage
 import com.exelyn.excode.ui.workspace.WorkspaceScreen
 import org.junit.Rule
 import org.junit.Test
@@ -22,8 +24,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * Renders each surface to a PNG so the Android build can be compared against the
- * validated preview without a device in the loop.
+ * Renders every surface of the app to a PNG. One test per surface, so a missing
+ * screen fails the build instead of quietly disappearing from review.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -43,6 +45,8 @@ class ScreenShots {
     private val agents by lazy {
         AgentConfigStore(compose.activity, SecureStore(compose.activity, plainEnvelope()))
     }
+
+    /* ── first run ─────────────────────────────────────────────────────────── */
 
     @Test
     fun welcome() = render("welcome") {
@@ -69,51 +73,130 @@ class ScreenShots {
         ConnectScreen(state = state, onBack = {}, onDone = {})
     }
 
+    /* ── workspace panes ───────────────────────────────────────────────────── */
+
     @Test
-    fun workspaceHome() = render("workspace-home") {
-        WorkspaceScreen(state = ExcodeState(compose.activity), core = core, agents = agents)
+    fun workspaceHome() = workspace("workspace-home")
+
+    @Test
+    fun homeAttachments() = workspace("home-attachments") {
+        attach("src/main.lyn")
+        attach("core/pty.lyn")
     }
 
     @Test
-    fun workspaceExplorer() = render("workspace-explorer") {
-        val state = ExcodeState(compose.activity)
-        state.pane = Pane.Explorer
-        WorkspaceScreen(state = state, core = core, agents = agents)
+    fun workspaceExplorer() = workspace("workspace-explorer") { pane = Pane.Explorer }
+
+    @Test
+    fun workspaceEditor() = workspace("workspace-editor") { pane = Pane.Editor }
+
+    @Test
+    fun editorCompletions() = workspace("workspace-editor-completions") {
+        pane = Pane.Editor
+        completions = true
     }
 
     @Test
-    fun workspaceEditor() = render("workspace-editor") {
-        val state = ExcodeState(compose.activity)
-        state.pane = Pane.Editor
-        WorkspaceScreen(state = state, core = core, agents = agents)
+    fun workspaceShell() = workspace("workspace-shell") { pane = Pane.Shell }
+
+    @Test
+    fun workspaceAgent() = workspace("workspace-agent") { pane = Pane.Agent }
+
+    /* ── sheets ───────────────────────────────────────────────────────────── */
+
+    @Test
+    fun agentSheet() = workspace("sheet-agent") { agentSheet = true }
+
+    @Test
+    fun runSheet() = workspace("sheet-run") { runSheet = true }
+
+    @Test
+    fun modelSheet() = workspace("sheet-model") { sheet = SheetId.Model }
+
+    @Test
+    fun folderSheet() = workspace("sheet-folder") { sheet = SheetId.Folder }
+
+    @Test
+    fun githubSheet() = workspace("sheet-github") { sheet = SheetId.Github }
+
+    @Test
+    fun repoSheet() = workspace("sheet-repo") { sheet = SheetId.Repo }
+
+    @Test
+    fun repoBranchSheet() = workspace("sheet-repo-branch") {
+        repoBranchFor = "excode"
+        sheet = SheetId.Repo
     }
 
     @Test
-    fun workspaceShell() = render("workspace-shell") {
-        val state = ExcodeState(compose.activity)
-        state.pane = Pane.Shell
-        WorkspaceScreen(state = state, core = core, agents = agents)
+    fun agentConfigSheet() = workspace("sheet-agent-config") {
+        selectAgent("Custom CLI Agent", "Runs a binary inside the Exelyn shell")
+        sheet = SheetId.AgentConfig
     }
 
     @Test
-    fun workspaceAgent() = render("workspace-agent") {
-        val state = ExcodeState(compose.activity)
-        state.pane = Pane.Agent
-        WorkspaceScreen(state = state, core = core, agents = agents)
+    fun agentSetupSheet() = workspace("sheet-agent-setup") {
+        selectAgent("Custom CLI Agent", "Runs a binary inside the Exelyn shell")
+        sheet = SheetId.AgentSetup
     }
 
     @Test
-    fun agentSheet() = render("sheet-agent") {
+    fun newFileSheet() = workspace("sheet-new-file") { sheet = SheetId.NewFile }
+
+    /* ── overlays ─────────────────────────────────────────────────────────── */
+
+    @Test
+    fun sessionDrawer() = workspace("drawer-sessions") { drawer = true }
+
+    /* ── settings ─────────────────────────────────────────────────────────── */
+
+    @Test
+    fun settingsIndex() = settings("settings", null)
+
+    @Test
+    fun settingsGeneral() = settings("settings-general", SettingsPage.General)
+
+    @Test
+    fun settingsAppearance() = settings("settings-appearance", SettingsPage.Appearance)
+
+    @Test
+    fun settingsEditor() = settings("settings-editor", SettingsPage.Editor)
+
+    @Test
+    fun settingsSnippets() = settings("settings-snippets", SettingsPage.Snippets)
+
+    @Test
+    fun settingsShell() = settings("settings-shell", SettingsPage.Shell)
+
+    @Test
+    fun settingsAgent() = settings("settings-agent", SettingsPage.Agent)
+
+    @Test
+    fun settingsPresets() = settings("settings-presets", SettingsPage.Presets)
+
+    @Test
+    fun settingsPrompts() = settings("settings-prompts", SettingsPage.Prompts)
+
+    @Test
+    fun settingsUserspace() = settings("settings-userspace", SettingsPage.Userspace)
+
+    @Test
+    fun settingsStorage() = settings("settings-storage", SettingsPage.Storage)
+
+    @Test
+    fun settingsAbout() = settings("settings-about", SettingsPage.About)
+
+    /* ── harness ──────────────────────────────────────────────────────────── */
+
+    private fun workspace(name: String, configure: ExcodeState.() -> Unit = {}) = render(name) {
         val state = ExcodeState(compose.activity)
-        state.agentSheet = true
+        state.configure()
         WorkspaceScreen(state = state, core = core, agents = agents)
     }
 
-    @Test
-    fun runSheet() = render("sheet-run") {
-        val state = ExcodeState(compose.activity)
-        state.runSheet = true
-        WorkspaceScreen(state = state, core = core, agents = agents)
+    private fun settings(name: String, page: SettingsPage?) = workspace(name) {
+        settingsTarget = page
+        settings = true
     }
 
     /** One directory per run: stale renders must not survive a change. */

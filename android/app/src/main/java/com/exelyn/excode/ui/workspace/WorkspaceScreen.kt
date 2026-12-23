@@ -46,8 +46,17 @@ import com.exelyn.excode.ui.agent.AgentPane
 import com.exelyn.excode.ui.home.HomePane
 import com.exelyn.excode.ui.settings.SettingsState
 import com.exelyn.excode.ui.settings.SettingsSurface
+import com.exelyn.excode.ui.app.SheetId
+import com.exelyn.excode.ui.sheets.AgentConfigSheet
+import com.exelyn.excode.ui.sheets.AgentSetupSheet
 import com.exelyn.excode.ui.sheets.AgentSheet
+import com.exelyn.excode.ui.sheets.FolderSheet
+import com.exelyn.excode.ui.sheets.GithubSheet
+import com.exelyn.excode.ui.sheets.ModelSheet
+import com.exelyn.excode.ui.sheets.NewFileSheet
+import com.exelyn.excode.ui.sheets.RepoSheet
 import com.exelyn.excode.ui.sheets.RunSheet
+import com.exelyn.excode.ui.shell.SessionDrawer
 import com.exelyn.excode.ui.shell.ExtraKeysBar
 import com.exelyn.excode.ui.shell.KeyToken
 import com.exelyn.excode.ui.terminal.ShellPane
@@ -87,7 +96,7 @@ fun WorkspaceScreen(state: ExcodeState, core: CoreBridge, agents: AgentConfigSto
                 when (Pane.entries[page]) {
                     Pane.Home -> HomePane(state)
                     Pane.Explorer -> ExplorerPane(core = core, onOpen = { state.pane = Pane.Editor })
-                    Pane.Editor -> EditorPane(core = core, onKeySink = { keySink = it })
+                    Pane.Editor -> EditorPane(core = core, onKeySink = { keySink = it }, completionsPinned = state.completions)
                     Pane.Shell -> ShellPane(core = core, onKeySink = { keySink = it })
                     Pane.Agent -> AgentPane(core = core, store = agents)
                 }
@@ -97,10 +106,26 @@ fun WorkspaceScreen(state: ExcodeState, core: CoreBridge, agents: AgentConfigSto
         }
 
         if (state.settings) {
-            SettingsSurface(store = settings, support = support, onDismiss = { state.settings = false })
+            SettingsSurface(
+                store = settings,
+                support = support,
+                onDismiss = { state.settings = false },
+                initialPage = state.settingsTarget,
+            )
         }
         if (state.agentSheet) AgentSheet(state)
         if (state.runSheet) RunSheet(state)
+        if (state.drawer) SessionDrawer(state)
+        when (state.sheet) {
+            SheetId.Github -> GithubSheet(state)
+            SheetId.Repo -> RepoSheet(state)
+            SheetId.Model -> ModelSheet(state)
+            SheetId.Folder -> FolderSheet(state)
+            SheetId.AgentConfig -> AgentConfigSheet(state)
+            SheetId.AgentSetup -> AgentSetupSheet(state)
+            SheetId.NewFile -> NewFileSheet(state)
+            null -> Unit
+        }
     }
 }
 
@@ -117,27 +142,40 @@ private fun TitleBar(state: ExcodeState, support: SupportChannel?, onPane: (Pane
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             TitleIcon("sidebar", active = state.pane == Pane.Explorer) { onPane(Pane.Explorer) }
+            if (state.pane == Pane.Home) {
+                TitleIcon("history") { state.drawer = true }
+            }
             Image(
                 painter = painterResource(R.drawable.excode_app_icon),
                 contentDescription = "Excode",
                 modifier = Modifier.size(16.dp),
             )
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                val cards = listOf(
+                    Triple("folder", state.folder, Pane.Explorer),
+                    Triple("terminal", "ash · pid ${state.shellPid}", Pane.Shell),
+                    Triple(
+                        "cpu",
+                        if (state.agent.name == "No agent connected") "no agent configured" else "${state.agent.name} · configured",
+                        Pane.Home,
+                    ),
+                )
+                val card = cards[state.island % cards.size]
                 Row(
                     Modifier
                         .height(ExcodeMetrics.island)
-                        .widthIn(max = 140.dp)
+                        .widthIn(max = 168.dp)
                         .clip(RoundedCornerShape(percent = 50))
                         .background(Excode.islandBg)
                         .border(1.dp, Excode.islandLine, RoundedCornerShape(percent = 50))
-                        .clickable { onPane(Pane.Explorer) }
+                        .clickable { state.island = (state.island + 1) % cards.size }
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Glyph("folder", Excode.subtle, 10)
+                    Glyph(card.first, Excode.subtle, 10)
                     Text(
-                        state.folder,
+                        card.second,
                         style = ExcodeType.monoText.copy(fontSize = 10.sp, letterSpacing = 0.3.sp),
                         color = Excode.fg,
                         maxLines = 1,
@@ -198,7 +236,7 @@ private fun StatusBar(state: ExcodeState) {
                 StatusItem(null, state.cursor)
                 StatusItem(null, "UTF-8")
                 Box(
-                    Modifier.size(24.dp).clip(RoundedCornerShape(2.dp)).clickable { state.settings = true },
+                    Modifier.size(24.dp).clip(RoundedCornerShape(2.dp)).clickable { state.settingsTarget = null; state.settings = true },
                     contentAlignment = Alignment.Center,
                 ) { Glyph("settings", Excode.subtle, 13) }
             }

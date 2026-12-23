@@ -68,7 +68,11 @@ private val starter = """
 """.trimIndent()
 
 @Composable
-fun EditorPane(core: CoreBridge, onKeySink: ((KeyToken) -> Unit) -> Unit) {
+fun EditorPane(
+    core: CoreBridge,
+    onKeySink: ((KeyToken) -> Unit) -> Unit,
+    completionsPinned: Boolean = false,
+) {
     val docs = remember {
         mutableStateOf(
             listOf(
@@ -122,6 +126,7 @@ fun EditorPane(core: CoreBridge, onKeySink: ((KeyToken) -> Unit) -> Unit) {
 
     LaunchedEffect(Unit) { onKeySink(sink) }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(Excode.editor)) {
         FileStrip(
             docs = docs.value.map { it.path },
@@ -168,38 +173,20 @@ fun EditorPane(core: CoreBridge, onKeySink: ((KeyToken) -> Unit) -> Unit) {
             )
         }
 
-        if (completions.isNotEmpty()) {
-            Hairline(Excode.line)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                completions.forEach { item ->
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Excode.hover)
-                            .border(1.dp, Excode.line, RoundedCornerShape(6.dp))
-                            .clickable {
-                                insert(item.insert)
-                                completions = emptyList()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(item.label, style = ExcodeType.codeSmall.copy(color = LynSyntax.colorOf(item.kind)))
-                        Text(
-                            "  ${item.detail}",
-                            style = ExcodeType.caption.copy(color = Excode.subtle),
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
+    }
+
+    val shown = if (completionsPinned && completions.isEmpty()) LynCompletions.snippets.take(6) else completions
+    CompletionCard(
+        items = shown,
+        selected = if (completionsPinned) 0 else -1,
+        onPick = {
+            insert(it.insert)
+            completions = emptyList()
+        },
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .padding(start = 58.dp, bottom = 8.dp),
+    )
     }
 }
 

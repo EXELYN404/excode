@@ -28,6 +28,21 @@ data class Message(val role: Role, val text: String) {
 
 data class AgentRef(val name: String, val detail: String)
 
+/** Every overlay the interface can raise, in one place. */
+enum class SheetId { Github, Repo, Model, Folder, AgentConfig, AgentSetup, NewFile }
+
+data class SessionItem(val title: String, val detail: String, val active: Boolean = false)
+
+data class RepoRef(
+    val owner: String,
+    val name: String,
+    val branch: String,
+    val branches: List<String>,
+    val lang: String,
+    val private: Boolean,
+    val tree: List<String>,
+)
+
 data class Template(val id: String, val name: String, val desc: String, val command: String)
 
 data class Provider(
@@ -58,6 +73,8 @@ class ExcodeState(context: Context) {
     var approval by mutableStateOf(Approval.Normal)
 
     var folder by mutableStateOf("~/excode")
+    var repo by mutableStateOf<String?>(null)
+    var repoBranchFor by mutableStateOf<String?>(null)
     var branch by mutableStateOf("main")
     var changed by mutableStateOf(3)
     var language by mutableStateOf("Lyn")
@@ -68,6 +85,28 @@ class ExcodeState(context: Context) {
     var agentSheet by mutableStateOf(false)
     var runSheet by mutableStateOf(false)
     var settings by mutableStateOf(false)
+    var sheet by mutableStateOf<SheetId?>(null)
+    var drawer by mutableStateOf(false)
+    var island by mutableStateOf(0)
+    var shellPid by mutableStateOf(412)
+    var completions by mutableStateOf(false)
+    var settingsTarget by mutableStateOf<com.exelyn.excode.ui.settings.SettingsPage?>(null)
+
+    val attachments = mutableStateListOf<String>()
+
+    val sessions = mutableStateListOf(
+        SessionItem("Bootstrap the Lyn core", "today · 14 messages", active = true),
+        SessionItem("Terminal handshake and pty size", "yesterday · 31 messages"),
+        SessionItem("Universal agent adapter", "2 days ago · 9 messages"),
+    )
+
+    fun attach(path: String) {
+        if (attachments.none { it == path }) attachments += path
+    }
+
+    fun detach(path: String) {
+        attachments.remove(path)
+    }
 
     fun splashDone() {
         if (stage == Stage.Splash) stage = if (prefs.getBoolean("onboarded", false)) Stage.Workspace else Stage.Onboarding
@@ -106,7 +145,19 @@ class ExcodeState(context: Context) {
         )
     }
 
+    /** Models the engine reports on this device, plus what the providers list. */
+    val models = listOf("qwen2.5-1.5b", "qwen2.5-3b-instruct", "llama-3.2-1b")
+
     companion object {
+        val repos = listOf(
+            RepoRef("EXELYN404", "excode", "main", listOf("main", "feat/live-preview-backend", "feat/github-context"), "Lyn", false,
+                listOf("android/", "core/", "docs/", "scripts/", "server/")),
+            RepoRef("EXELYN404", "lyndex", "main", listOf("main", "feat/feed-rank"), "Kotlin", true,
+                listOf("android/", "sharedUI/", "supabase/", "docs/")),
+            RepoRef("EXELYN404", "exelyn-distro", "main", listOf("main", "next"), "Shell", false,
+                listOf("busybox/", "etc/", "lyn/", "scripts/", "usr/")),
+        )
+
         val templates = listOf(
             Template("exelyn", "Exelyn Agent", "1-click · built-in engine", "exelyn"),
             Template("opencode", "OpenCode", "1-click · local CLI", "opencode"),

@@ -23,16 +23,44 @@ OUT = os.path.join(ROOT, "build/gallery")
 FONTS = os.path.join(ROOT, "design/web-mock/assets/fonts")
 
 SCREENS = {
+    # first run
+    "welcome": ("First run", "Entry: workspace, project and agent on one screen"),
+    "connect-template": ("First run", "Agent template: bundled engine or a local CLI"),
+    "connect-provider": ("First run", "Provider, model and key"),
+    # workspace panes
     "workspace-home": ("Workspace", "Home: greeting, composer, agent state"),
+    "home-attachments": ("Workspace", "Composer with attached files"),
     "workspace-explorer": ("Workspace", "Explorer: lazy directory tree"),
     "workspace-editor": ("Workspace", "Editor: Lyn syntax, gutter, tabs"),
+    "workspace-editor-completions": ("Workspace", "Editor: Lyn completion card"),
     "workspace-shell": ("Workspace", "Exelyn Shell: pty output, extra keys"),
     "workspace-agent": ("Workspace", "Agent: conversation and diff review"),
-    "sheet-agent": ("Sheets", "Agent switcher"),
-    "sheet-run": ("Sheets", "Run and configuration sheet"),
-    "welcome": ("First run", "Entry: workspace, project, agent"),
-    "connect-template": ("First run", "Agent connection: preset templates"),
-    "connect-provider": ("First run", "Provider, model and key"),
+    # sheets
+    "sheet-agent": ("Sheets", "Agent switcher: ACP agents and providers"),
+    "sheet-run": ("Sheets", "Model and agent for this chat"),
+    "sheet-model": ("Sheets", "Model picker: local engine and provider models"),
+    "sheet-folder": ("Sheets", "Project folder: local workspace"),
+    "sheet-github": ("Sheets", "Connect GitHub: identity, token, repository"),
+    "sheet-repo": ("Sheets", "Project context: repository"),
+    "sheet-repo-branch": ("Sheets", "Project context: branch"),
+    "sheet-agent-config": ("Sheets", "Configure agent: endpoint or binary, transport"),
+    "sheet-agent-setup": ("Sheets", "Agent sign-in"),
+    "sheet-new-file": ("Sheets", "New file path"),
+    # overlays
+    "drawer-sessions": ("Overlays", "Sessions drawer"),
+    # settings
+    "settings": ("Settings", "Index"),
+    "settings-general": ("Settings", "General: startup, sessions, updates"),
+    "settings-appearance": ("Settings", "Appearance: theme, density, type"),
+    "settings-editor": ("Settings", "Editor: type, gutter, wrapping, completion"),
+    "settings-snippets": ("Settings", "Lyn snippets: bundled templates"),
+    "settings-shell": ("Settings", "Exelyn Shell: pty, shell, integration"),
+    "settings-agent": ("Settings", "Agent: providers, keys, approval"),
+    "settings-presets": ("Settings", "Agent presets: one-tap templates"),
+    "settings-prompts": ("Settings", "Prompts: agent, ask and plan"),
+    "settings-userspace": ("Settings", "Userspace: packages and toolchain"),
+    "settings-storage": ("Settings", "Storage: workspace and cache"),
+    "settings-about": ("Settings", "About: version, engine, support"),
 }
 ORDER = list(SCREENS)
 

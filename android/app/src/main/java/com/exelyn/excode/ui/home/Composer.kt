@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -55,6 +57,34 @@ fun Composer(state: ExcodeState) {
                 .background(Excode.base)
                 .border(1.dp, Excode.line, RoundedCornerShape(8.dp)),
         ) {
+            if (state.attachments.isNotEmpty()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 8.dp, end = 8.dp, top = 8.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    state.attachments.forEach { path ->
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0x0AFFFFFF))
+                                .border(1.dp, Excode.line, RoundedCornerShape(6.dp))
+                                .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            com.exelyn.excode.ui.editor.LynFileMark(active = false, size = 10)
+                            Text(path, style = ExcodeType.caption, color = Excode.fg, maxLines = 1)
+                            Box(
+                                Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).clickable { state.detach(path) },
+                                contentAlignment = Alignment.Center,
+                            ) { Glyph("x", Excode.subtle, 9) }
+                        }
+                    }
+                }
+            }
             BasicTextField(
                 value = draft,
                 onValueChange = { draft = it },
@@ -83,14 +113,17 @@ fun Composer(state: ExcodeState) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(
-                    Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)),
+                    Modifier
+                        .size(18.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable { state.sheet = com.exelyn.excode.ui.app.SheetId.NewFile },
                     contentAlignment = Alignment.Center,
-                ) { Glyph("plus", Excode.muted, 14).also { } }
+                ) { Glyph("plus", Excode.muted, 14) }
                 ModePill(
                     label = state.mode,
                     onClick = { state.agentSheet = true },
                 )
-                ModelChip(state.model) { state.runSheet = true }
+                ModelChip(state.model) { state.sheet = com.exelyn.excode.ui.app.SheetId.Model }
                 Box(Modifier.weight(1f))
                 ApprovalChip(state) { state.runSheet = true }
                 Box(

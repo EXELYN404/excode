@@ -10,6 +10,49 @@ turns those images into the gallery that is served for approval. A screen that i
 approved in the gallery is the screen that ships, because it is the same code and
 the same renderer.
 
+## Coverage
+
+Every surface the app can show has a render. The list is the contract: adding a
+screen means adding a test to `ScreenShots.kt` and an entry to
+`scripts/build-gallery.py`, and the build fails to publish a gallery that misses
+one.
+
+| Group | Surface | Render |
+| --- | --- | --- |
+| First run | Entry | `welcome` |
+| First run | Agent template | `connect-template` |
+| First run | Provider, model and key | `connect-provider` |
+| Workspace | Home | `workspace-home` |
+| Workspace | Home with attachments | `home-attachments` |
+| Workspace | Explorer | `workspace-explorer` |
+| Workspace | Editor | `workspace-editor` |
+| Workspace | Editor, completion card | `workspace-editor-completions` |
+| Workspace | Exelyn Shell | `workspace-shell` |
+| Workspace | Agent thread and diff | `workspace-agent` |
+| Sheets | Agent switcher | `sheet-agent` |
+| Sheets | Run settings | `sheet-run` |
+| Sheets | Model picker | `sheet-model` |
+| Sheets | Project folder | `sheet-folder` |
+| Sheets | GitHub account | `sheet-github` |
+| Sheets | Repository | `sheet-repo` |
+| Sheets | Branch | `sheet-repo-branch` |
+| Sheets | Agent configuration | `sheet-agent-config` |
+| Sheets | Agent sign-in | `sheet-agent-setup` |
+| Sheets | New file | `sheet-new-file` |
+| Overlays | Sessions drawer | `drawer-sessions` |
+| Settings | Index | `settings` |
+| Settings | General | `settings-general` |
+| Settings | Appearance | `settings-appearance` |
+| Settings | Editor | `settings-editor` |
+| Settings | Lyn snippets | `settings-snippets` |
+| Settings | Exelyn Shell | `settings-shell` |
+| Settings | Agent | `settings-agent` |
+| Settings | Agent presets | `settings-presets` |
+| Settings | Prompts | `settings-prompts` |
+| Settings | Userspace | `settings-userspace` |
+| Settings | Storage | `settings-storage` |
+| Settings | About | `settings-about` |
+
 ## Why the gallery exists
 
 Compiling, signing and installing an APK takes minutes. Rendering a composable to

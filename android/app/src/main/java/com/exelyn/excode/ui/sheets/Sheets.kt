@@ -244,7 +244,7 @@ fun RunSheet(state: ExcodeState) {
 }
 
 @Composable
-private fun PickRow(
+internal fun PickRow(
     title: String,
     subtitle: String,
     actionLabel: String,

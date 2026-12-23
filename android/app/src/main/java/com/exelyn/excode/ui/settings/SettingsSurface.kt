@@ -187,8 +187,13 @@ enum class SettingsPage(val title: String, val summary: String, val glyph: Glyph
 }
 
 @Composable
-fun SettingsSurface(store: SettingsState, support: SupportChannel?, onDismiss: () -> Unit) {
-    var page by remember { mutableStateOf<SettingsPage?>(null) }
+fun SettingsSurface(
+    store: SettingsState,
+    support: SupportChannel?,
+    onDismiss: () -> Unit,
+    initialPage: SettingsPage? = null,
+) {
+    var page by remember { mutableStateOf(initialPage) }
 
     Column(
         Modifier
