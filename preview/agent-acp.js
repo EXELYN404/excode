@@ -191,31 +191,31 @@
 
   const ENGINE_MARK = "assets/excode/app-icon.png";
 
-  /* The bundled engine is the one agent a user never has to install, sign into
-   * or configure, so it sits above the tabs on its own. */
+  /* The bundled engine is the one agent nothing has to install, sign into or
+   * configure, so it leads the list like any other row. */
   function engineRow(agent) {
     const row = node("button", "acp-row is-engine");
     row.type = "button";
     row.dataset.id = agent.id;
 
-    const plate = node("span", "acp-mark is-engine-mark");
+    const plate = node("span", "acp-icon");
     const img = document.createElement("img");
     img.src = ENGINE_MARK;
     img.alt = "";
+    img.className = "acp-mark mark-color";
     plate.append(img);
     row.append(plate);
 
-    row.title = "Exelyn Babu speaks ACP over stdio; it runs inside Exelyn Userspace.";
     const text = node("span", "acp-text");
     const head = node("span", "acp-title");
-    head.append(node("span", "acp-name", "EXELYN AGENT"));
+    head.append(node("span", "acp-name", agent.name));
     if (!agent.installed) head.append(badge("not installed"));
     text.append(head);
-    text.append(node("span", "acp-desc", agent.description || "Bundled engine · one tap"));
+    text.append(node("span", "acp-desc", agent.description || "Bundled engine · no setup"));
     row.append(text);
 
     const connected = state.active && state.active.id === agent.id;
-    const action = node("button", `acp-btn${connected ? " is-ghost" : " is-primary"}`);
+    const action = node("button", `acp-btn${connected ? " is-ghost" : agent.installed ? "" : " is-primary"}`);
     action.type = "button";
     action.textContent = connected ? "Disconnect" : agent.installed ? "Connect" : "Locate";
     row.append(action);
@@ -246,17 +246,13 @@
   function paintRegistry(host) {
     if (!host) return;
     host.replaceChildren();
+    const engine = state.agents.find((agent) => agent.bundled);
+    if (engine) host.append(engineRow(engine));
     const supported = state.agents.filter((agent) => agent.supported && !agent.bundled);
     const unsupported = state.agents.filter((agent) => !agent.supported && !agent.bundled);
     supported.forEach((agent) => host.append(rowFor(agent)));
     if (unsupported.length) {
       host.append(node("div", "acp-note", `${unsupported.length} agents publish no build for this platform.`));
-    }
-    const engineHost = document.querySelector("#engine-list");
-    if (engineHost) {
-      engineHost.replaceChildren();
-      const engine = state.agents.find((agent) => agent.bundled);
-      if (engine) engineHost.append(engineRow(engine));
     }
   }
 
