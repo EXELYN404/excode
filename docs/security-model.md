@@ -121,9 +121,14 @@ Controls:
 - The runtime environment is cleared before launch (`PATH`, `HOME`, `TMPDIR`,
   `LD_LIBRARY_PATH` are set explicitly), which also prevents loader-path
   injection from an inherited variable.
-- Package installs are staged, digest-checked against the signed index, and
+- Package installs are staged, digest-checked against the package index, and
   unpacked with a check that rejects absolute paths, `..`, links and device
-  nodes before any file lands in the userspace image.
+  nodes before any file lands in the userspace image. The index is fetched over
+  TLS from a pinned host, and that certificate is currently the only trust
+  anchor for it; independent signature verification of the index is not
+  implemented yet.
+- Model digests are compiled into the engine rather than fetched, so a
+  compromised download host cannot choose which weights are accepted.
 
 ## 7. Credential and data leakage to model providers
 
@@ -143,6 +148,27 @@ Controls:
   small.
 - Backup and device transfer are disabled for workspaces, preferences and the
   userspace image (`data_extraction_rules.xml`).
+
+## Known open items
+
+These are the parts of the model that are specified and coded but not yet proven
+end to end. They are listed so that a reviewer can weigh them rather than assume
+the whole surface is closed.
+
+- The engine sources have not been run through the Lyn toolchain in CI yet.
+  `core/lyn/tests/sandbox_test.lyn` and `secrets_test.lyn` define the expected
+  behaviour but require `lyn test core/lyn` to execute.
+- `SecureStore` and `AgentEndpointPolicy` guard the agent transport. The preset
+  form in the agent pane does not persist values yet, so there is no live
+  credential path to protect and no call site beyond the tests.
+- Package index signature verification is not implemented; the pinned host's TLS
+  certificate is the trust anchor.
+- On-device behaviour of `lstat` ownership checks, `SO_PEERCRED`, `chmod` and
+  launching from `nativeLibraryDir` is covered by unit tests that inject
+  synthetic stat values. Device verification follows the first engine build.
+- Prompt-injection fencing and the "no capability delegated" rule depend on the
+  ACP implementation in `agent.lyn`, which has not been exercised against a
+  live agent yet.
 
 ## Reporting
 

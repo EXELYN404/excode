@@ -93,6 +93,9 @@ pub fn serve(conn: net::Conn) {
     }
 
     CLIENTS.push(conn)
+    // The client sends `hello` first and queues nothing until this ack, so the
+    // channel is provably authenticated before the first real request.
+    conn.write_line(Reply::ok(Map { "ready": true }).encode())
     defer {
         CLIENTS.retain(|client| client.handle != conn.handle)
         conn.close()

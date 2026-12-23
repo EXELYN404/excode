@@ -2,9 +2,11 @@
 //
 // Installs are the one place where the engine writes outside the workspace, so
 // this module is deliberately narrow: a package name must match a strict
-// pattern, the archive must match the digest published in the signed index, and
+// pattern, the archive must match the digest listed in the package index, and
 // extraction runs against a staging directory that rejects absolute paths, `..`
-// segments, links and device nodes.
+// segments, links and device nodes. The index itself is fetched over TLS from
+// the host pinned in INDEX, which is the trust anchor: the index is not
+// separately signature-verified.
 use core::archive
 use core::crypto
 use core::fs
