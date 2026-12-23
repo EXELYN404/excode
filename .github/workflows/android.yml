@@ -110,9 +110,9 @@ jobs:
           apk = sys.argv[1]
           archive = zipfile.ZipFile(apk)
           entries = archive.namelist()
-          # The browser preview and the development server are development
+          # The design reference and the development server are development
           # surfaces; nothing from them belongs in the package.
-          blocked = ("assets/preview/", "assets/server/", "assets/core/", ".openhands/")
+          blocked = ("assets/design/", "assets/server/", "assets/core/", ".openhands/")
           leaks = [name for name in entries if name.startswith(blocked)]
           if leaks:
               sys.exit(f"development sources inside the package: {leaks[:5]}")
@@ -156,6 +156,21 @@ jobs:
           echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/sha256.txt" >> "$GITHUB_STEP_SUMMARY"
           echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the font resources
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check fonttools
+          python3 scripts/sync-fonts.py --check
+
+      - name: Build the UI gallery
+        run: python3 scripts/build-gallery.py
+
+      - name: Publish the UI gallery
+        uses: actions/upload-artifact@v4
+        with:
+          name: excode-ui-gallery
+          path: build/gallery
+          if-no-files-found: error
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

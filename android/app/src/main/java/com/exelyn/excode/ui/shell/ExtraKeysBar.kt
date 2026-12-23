@@ -3,7 +3,6 @@ package com.exelyn.excode.ui.shell
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,8 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.exelyn.excode.ui.theme.Excode
 import com.exelyn.excode.ui.theme.ExcodeType
 
@@ -39,11 +37,13 @@ sealed interface KeyToken {
 
 val LocalKeySink = staticCompositionLocalOf<(KeyToken) -> Unit> { {} }
 
-private val symbols = listOf("{", "}", "(", ")", "[", "]", ";", ":", "=", "\"", "'", "/", "|", "~", "_", "-", "<", ">", "$", "*", "&", "+")
+private val symbols = listOf("{", "}", "(", ")", "[", "]", ";", ":", "=", "\"", "'", "/", "|", "~")
 
 /**
  * Quick keys pinned directly above the input method. Two rows: modifiers and
- * navigation first, then the punctuation used most in Lyn and shell work.
+ * navigation first, then the punctuation used most in Lyn and shell work. Both
+ * rows share the width evenly, so no key is clipped and every key is a thumb
+ * target without a swipe.
  */
 @Composable
 fun ExtraKeysBar(
@@ -64,8 +64,8 @@ fun ExtraKeysBar(
     ) {
         Hairline(Excode.line)
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Key("Esc", active = false) { fire(KeyToken.Special(SpecialKey.Escape)) }
             Key("Tab", active = false) { fire(KeyToken.Special(SpecialKey.Tab)) }
@@ -78,8 +78,8 @@ fun ExtraKeysBar(
             Key("\u23CE", active = false) { fire(KeyToken.Special(SpecialKey.Enter)) }
         }
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             symbols.forEach { symbol ->
                 Key(symbol, active = false) { fire(KeyToken.Insert(symbol)) }
@@ -94,20 +94,26 @@ private fun render(token: KeyToken): String = when (token) {
 }
 
 @Composable
-private fun Key(label: String, active: Boolean, onClick: () -> Unit) {
+private fun androidx.compose.foundation.layout.RowScope.Key(label: String, active: Boolean, onClick: () -> Unit) {
     val bg = if (active) Excode.active else Excode.hover
     val fg = if (active) Excode.fg else Excode.muted
     Box(
         Modifier
-            .height(34.dp)
-            .widthIn(min = 38.dp)
+            .weight(1f)
+            .height(32.dp)
             .clip(RoundedCornerShape(7.dp))
             .background(bg)
             .border(1.dp, if (active) Excode.purple else Color.Transparent, RoundedCornerShape(7.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = ExcodeType.codeSmall.copy(color = fg), textAlign = TextAlign.Center, maxLines = 1)
+        Text(
+            label,
+            style = ExcodeType.codeSmall.copy(color = fg, fontSize = 11.sp),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }

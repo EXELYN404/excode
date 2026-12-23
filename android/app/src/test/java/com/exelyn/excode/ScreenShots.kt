@@ -48,7 +48,7 @@ class ScreenShots {
     fun welcome() = render("welcome") {
         WelcomeScreen(
             folder = "~/excode",
-            version = "1.1.1",
+            version = BuildConfig.VERSION_NAME,
             onGitHub = {},
             onContinue = {},
             onNewProject = {},
@@ -116,21 +116,43 @@ class ScreenShots {
         WorkspaceScreen(state = state, core = core, agents = agents)
     }
 
+    /** One directory per run: stale renders must not survive a change. */
+    private fun screenshots(): File {
+        val dir = File("build/screenshots")
+        if (!cleared) {
+            dir.deleteRecursively()
+            cleared = true
+        }
+        dir.mkdirs()
+        return dir
+    }
+
+    private companion object {
+        const val PROFILE = "412x915 dp, xhdpi (2.0), portrait, Robolectric native graphics"
+        var cleared = false
+    }
+
     /** Seals nothing: the renderer only needs a working envelope. */
     private fun plainEnvelope() = object : SecureStore.Envelope {
         override fun seal(plain: String): String = "test:$plain"
         override fun open(sealed: String): String = sealed.removePrefix("test:")
     }
 
+    /** Rendered size and profile travel with each image so the gallery is exact. */
     private fun render(name: String, content: @Composable () -> Unit) {
         compose.setContent(content)
         compose.waitForIdle()
         val view = compose.activity.findViewById<android.view.ViewGroup>(android.R.id.content)
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
-        val dir = File("build/screenshots").apply { mkdirs() }
+        val dir = screenshots()
         val file = dir.resolve("$name.png")
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File(dir, "manifest.jsonl").appendText(
+            """{"name":"$name","width":${bitmap.width},"height":${bitmap.height},"""
+                + """"version":"${BuildConfig.VERSION_NAME}","profile":"$PROFILE"}"""
+                + "\n"
+        )
         println("screenshot ${file.absolutePath} ${bitmap.width}x${bitmap.height}")
     }
 }

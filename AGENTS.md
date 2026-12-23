@@ -56,8 +56,13 @@ copy, code comments, and documentation:
 
 ## 5. Validation Gates
 
-- UI work is validated in the browser preview (`preview/`) before any Android
-  build.
+- UI work is validated only by rendering the Compose screens
+  (`android/app/src/test/.../ScreenShots.kt` + `scripts/build-gallery.py`,
+  documented in `docs/ui-validation.md`). `design/web-mock/` is a reference, never
+  a review surface: an HTML/CSS re-implementation of an app screen drifts by
+  construction and is rejected in review.
+- UI work is validated before any Android build, on the gallery renders, and the
+  gate is recorded as above.
 - Do not start packaging, signing, or publishing without explicit written
   approval from the maintainer.
 - Each gate is recorded in the pull request or commit that closes it.

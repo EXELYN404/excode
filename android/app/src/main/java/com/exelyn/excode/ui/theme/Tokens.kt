@@ -57,8 +57,17 @@ object Excode {
 
 /** Brand families, with one static face per weight. */
 object Geist {
-    val sans = FontFamily.Default
-    val mono = FontFamily.Monospace
+    val sans = FontFamily(
+        Font(R.font.geist_sans_400, FontWeight.Normal),
+        Font(R.font.geist_sans_500, FontWeight.Medium),
+        Font(R.font.geist_sans_600, FontWeight.SemiBold),
+        Font(R.font.geist_sans_700, FontWeight.Bold),
+    )
+    val mono = FontFamily(
+        Font(R.font.geist_mono_400, FontWeight.Normal),
+        Font(R.font.geist_mono_500, FontWeight.Medium),
+        Font(R.font.geist_mono_600, FontWeight.SemiBold),
+    )
 }
 
 /** Type ramp measured from the validated interface. */

@@ -14,7 +14,7 @@
 [![CI](https://img.shields.io/badge/ci-GitHub%20Actions-2088ff?style=flat-square)](./.github/workflows/android.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-6e7681?style=flat-square)](./LICENSE)
 
-[Preview](./preview) · [Architecture](#architecture) · [Install](#install) · [Build](#build) · [Custom agents](#adding-a-custom-agent) · [Releases](https://github.com/EXELYN404/excode/releases)
+[UI gallery](docs/ui-validation.md) · [Architecture](#architecture) · [Install](#install) · [Build](#build) · [Custom agents](#adding-a-custom-agent) · [Releases](https://github.com/EXELYN404/excode/releases)
 
 </div>
 
@@ -37,7 +37,7 @@ token-level highlighting, completion, and structural snippets.
 - [Repository layout](#repository-layout)
 - [Build](#build)
 - [Adding a custom agent](#adding-a-custom-agent)
-- [Interactive preview](#interactive-preview)
+- [UI gallery](#ui-gallery)
 - [Documentation](#documentation)
 
 ## Architecture
@@ -158,10 +158,9 @@ page can be left mid-scroll and nothing is lost.
 | Storage | Workspace location, project data, engine size, cache clear, workspace export |
 | About | Version, engine, backend model, documentation, release notes, support channel |
 
-The same surface exists in three places and stays in step: `preview/settings.js`
-for design review, `android/.../ui/settings/SettingsSurface.kt` for the app, and
-the desktop panel in `src/components/settings/` for parity checks. Preview deep
-links open a page directly: `#settings/agent`, `#settings/shell`, and so on.
+The Android page is `android/.../ui/settings/SettingsSurface.kt`. Settings are
+reviewed through the UI gallery like every other screen: see
+[docs/ui-validation.md](docs/ui-validation.md).
 
 ## Technical specification
 
@@ -209,7 +208,8 @@ excode/
 │   ├── src/*_test.lyn              engine tests, run beside the modules
 │   ├── c/excode_core.h             transport shim: sockets, peer credentials, framing
 │   └── lyn.json                    module manifest
-├── preview/                        interactive UI preview (browser)
+├── design/web-mock/                browser client from the design phase (reference)
+├── scripts/build-gallery.py        renders the UI gallery from the app's composables
 ├── docs/                           banner, showcase art, language reference
 └── .github/workflows/android.yml   CI build and signing
 ```
@@ -241,8 +241,10 @@ git tag v1.3.1-android && git push origin v1.3.1-android
 ```
 
 Before publishing, the workflow inspects the package: development sources
-(`preview/`, `server/`, `core/`) and development markers must not appear inside
-the APK, and the step fails when either is found.
+(`design/`, `server/`, `core/`) and development markers must not appear inside the
+APK, and the step fails when either is found. It also publishes the UI gallery
+(`excode-ui-gallery`) built from the same commit, so a release can be reviewed
+screen by screen without a device.
 
 A local build needs JDK 17 and the Android SDK with `platforms;android-35` and
 `build-tools;35.0.0`:
@@ -352,35 +354,22 @@ Events expected from a `cli` agent, one JSON object per line:
 A `socket` agent receives `{"prompt":"…","cwd":"…"}` on connect and answers with
 the same event objects.
 
-## Interactive preview
+## UI gallery
 
-`preview/` is the UI surface used for design review before a build. It runs in
-any browser and mirrors the Compose layout, including onboarding, the one-tap
-agent setup, the editor, the shell, and the diff review.
-
-It is served by `server/app.py`, which also provides the workspace API the
-browser talks to: a real file tree, file reads and writes, a PTY-backed shell,
-and the agent transports (CLI, OpenAI-compatible REST/SSE, Unix socket). Every
-control in the preview acts on those endpoints, so the surface behaves like the
-shipped app instead of a scripted demo.
+The Android UI has one implementation: the Compose screens under
+`android/app/src/main/java/com/exelyn/excode/ui/`. Review runs on renders of those
+composables, never on a drawing of them, so an approved screen is the screen that
+ships. See [docs/ui-validation.md](docs/ui-validation.md) for the contract.
 
 ```bash
-EXCODE_WORKSPACE=~/excode PORT=12001 python3 server/app.py
+cd android && gradle testDebugUnitTest --tests com.exelyn.excode.ScreenShots
+cd .. && python3 scripts/build-gallery.py
+python3 -m http.server 12000 --directory build/gallery
 ```
 
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /api/state` | workspace root, shell, live session count |
-| `GET /api/tree` | directory tree with paths |
-| `GET /api/file?path=` · `POST /api/file` | read and write a file |
-| `POST /api/newfile` · `/api/rename` · `/api/delete` | workspace edits |
-| `POST /api/shell/start` · `/api/shell/input` · `GET /api/shell/output` | PTY session |
-| `POST /api/agent/chat` · `/api/agent/cli` · `/api/agent/http` | agent transports |
-| `GET /api/agent/ping` · `/api/agent/which` | connection tests |
-
-The shell endpoints execute commands inside the workspace, so bind the server to
-localhost or a private network. It is a development surface, not a public
-service.
+Each render is produced at 412 × 915 dp, xhdpi, and the gallery records the app
+version, the commit and a sha256 per screen. The renderer is the app's own
+compose tree, so the gallery cannot disagree with the APK.
 
 ## Security
 
