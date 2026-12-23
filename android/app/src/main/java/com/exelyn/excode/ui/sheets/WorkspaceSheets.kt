@@ -410,8 +410,9 @@ fun FolderSheet(state: ExcodeState) {
     var shown by remember { mutableStateOf(path) }
 
     LaunchedEffect(path) {
+        if (shown == path) return@LaunchedEffect
         loading = true
-        delay(120)
+        delay(140)
         shown = path
         loading = false
     }
