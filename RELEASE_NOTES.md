@@ -1,3 +1,56 @@
+# EXCODE v1.2.0 — Android
+
+The core engine ships inside the package. It is compiled from the Lyn sources
+with the published Lyn 1.3.0 toolchain and cross-compiled to a static AArch64
+executable, so the app no longer carries an engine it cannot start.
+
+## Package
+- `excode-1.2.0-arm64-v8a.apk`, signed with the Exelyn Research release key
+- Application id `com.exelyn.excode`, minimum Android 8.0 (API 26), target API 35
+- versionCode 5
+
+## Engine
+- `lib/arm64-v8a/libexcode_core.so` is a static ELF executable: no `NEEDED`
+  entries, no interpreter, 626 KB stripped. Android requires exactly this shape
+  before it will run a file from `nativeLibraryDir`.
+- The engine binds `run/core.sock`, publishes `run/core.token` with owner-only
+  permissions, refuses a peer whose kernel-reported uid is not the app's, and
+  demands the token in the first frame before it answers anything.
+- Methods served over the channel: `hello`, `core.meta`, `support.info`,
+  `security.policy`, `ping`, `workspace.list`, `workspace.read`,
+  `workspace.write`, `workspace.mkdir`, `workspace.remove`.
+- Every path crosses `sandbox.lyn` first: relative paths only, `..` folding,
+  control-byte refusal, symlink resolution against the workspace root, and write
+  denials for `.git/hooks`, `.git/config`, `.git/modules`, `.git/worktrees` and
+  `.excode/runtime`.
+- File contents returned to the app pass through `secrets.lyn`, so a token or
+  private key that a workspace file happens to hold is masked on the way out.
+- The support channel travels with the engine instead of being compiled into
+  the app.
+
+## Build path
+- `scripts/build-engine.sh` downloads the pinned Lyn toolchain, verifies the
+  archive against the publisher's checksum, verifies and tests every module,
+  builds the engine for the host, drives the channel smoke test, then emits C
+  and cross-compiles the Android artefact into `jniLibs`.
+- The Android workflow runs that script before Gradle, and the package check
+  fails when the engine is missing, is not an ELF image, is not AArch64
+  `ET_EXEC`, or links a shared libc.
+
+## Verification
+- Engine: 5 modules verify with 0 errors, 14 unit tests pass, 16 channel smoke
+  checks pass.
+- App: 63 unit tests, 0 failures; the Android workflow runs them before it
+  assembles the package.
+
+## Note
+- The editor, terminal and agent surfaces in the app still use the local Kotlin
+  paths; their engine methods (`buffer`, `syntax`, `pty`, `agent`, `models`,
+  `distro`) are the next increment. This release makes the engine real, present
+  and testable, not yet the single path for every panel.
+
+---
+
 # EXCODE v1.1.2 — Android
 
 Security release: the agent workspace is reachable, and every boundary the audit

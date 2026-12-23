@@ -174,7 +174,7 @@ private fun PanelAction(icon: String) {
 }
 
 private fun respond(command: String): String = when {
-    command.startsWith("ls") -> "lyn.json   src   tests   README.md"
+    command.startsWith("ls") -> "lyn.json   src   c   README.md"
     command.startsWith("pwd") -> "/data/data/com.exelyn.excode/files/workspace/excode"
     command.startsWith("cat") -> "// Lyn module"
     command.startsWith("lyn") -> "lyn 0.1.0 \u00B7 aarch64-linux-android \u00B7 region allocator"

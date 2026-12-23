@@ -34,7 +34,15 @@ jobs:
           packages: ""
 
       - name: Install platform
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+
+      # The core engine is a static AArch64 executable built from the Lyn
+      # sources. It is placed in jniLibs before Gradle packages the app, so the
+      # package verification below can prove it is present.
+      - name: Build core engine
+        run: scripts/build-engine.sh
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -86,6 +94,19 @@ jobs:
           if leaks:
               sys.exit(f"development sources inside the package: {leaks[:5]}")
 
+          engine = "lib/arm64-v8a/libexcode_core.so"
+          if engine not in entries:
+              sys.exit("core engine missing from the package")
+          blob = archive.read(engine)
+          if blob[:4] != b"\x7fELF":
+              sys.exit("core engine is not an ELF image")
+          e_type = int.from_bytes(blob[16:18], "little")
+          e_machine = int.from_bytes(blob[18:20], "little")
+          if e_type != 2 or e_machine != 183:
+              sys.exit(f"core engine is not a static AArch64 executable: type={e_type} machine={e_machine}")
+          if b"\x00libc.so" in blob[:4096]:
+              sys.exit("core engine unexpectedly links a shared libc")
+
           markers = (b"12001", b"excode-workspace", b"excode-test", b".openhands")
           hits = []
           for name in entries:
@@ -96,7 +117,7 @@ jobs:
           if hits:
               sys.exit(f"development markers inside the package: {hits[:5]}")
 
-          print(f"{len(entries)} entries, no development sources or markers")
+          print(f"{len(entries)} entries, engine {len(blob)} bytes static arm64, no development sources or markers")
           PY
 
       - name: Report artefact

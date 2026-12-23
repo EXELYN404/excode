@@ -10,10 +10,10 @@ controls that mitigate them, and where each control lives.
 | Layer | Location |
 | --- | --- |
 | Path confinement | `core/lyn/src/sandbox.lyn`, `android/…/core/WorkspaceGuard.kt` |
-| Terminal confinement | `core/lyn/src/pty.lyn` |
+| Terminal confinement | `android/…/ui/terminal` and the userspace PATH built by `CoreService` |
 | Channel authentication | `core/lyn/src/ipc.lyn`, `android/…/core/SocketGuard.kt` |
-| Agent transport policy | `core/lyn/src/agent.lyn`, `android/…/core/AgentEndpointPolicy.kt` |
-| Event filtering | `core/lyn/src/agent.lyn`, `android/…/core/EventPolicy.kt` |
+| Agent transport policy | `android/…/core/AgentEndpointPolicy.kt` |
+| Event filtering | `android/…/core/EventPolicy.kt` |
 | Credentials | `core/lyn/src/secrets.lyn`, `android/…/core/Redaction.kt`, `android/…/core/SecureStore.kt` |
 | Agent configuration | `android/…/core/AgentConfigStore.kt`, `android/…/core/AgentEndpointPolicy.kt` |
 | Process launch | `android/…/core/CoreService.kt` |
@@ -156,12 +156,12 @@ These are the parts of the model that are specified and coded but not yet proven
 end to end. They are listed so that a reviewer can weigh them rather than assume
 the whole surface is closed.
 
-- The engine sources have not been run through the Lyn toolchain; the toolchain
-  is not published. `scripts/check_lyn.py` (run in CI) checks module
-  registration, bracket balance, cross-module calls, missing imports, and
-  client/engine method and event parity, and `core/lyn/tests/*.lyn` state the
-  expected runtime behaviour for `lyn test core/lyn` once a toolchain is
-  available.
+- The engine now has a proven build path: `scripts/build-engine.sh` pins Lyn
+  1.3.0, verifies the archive checksum, compiles every module, runs the engine
+  tests, drives the channel smoke test on the host, and cross-compiles the
+  static AArch64 binary that ships in `jniLibs`. Executing that binary on a
+  device, and the PTY and agent methods that the UI will grow into, are not
+  covered yet.
 - Package index signature verification is not implemented. The index is fetched
   over TLS from a pinned host, and archives must additionally resolve under that
   same host, so a poisoned index cannot redirect a download, but the certificate

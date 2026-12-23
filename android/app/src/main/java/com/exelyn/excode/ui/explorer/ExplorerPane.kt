@@ -50,7 +50,7 @@ private val seed = listOf(
 private val children = mapOf(
     "core" to listOf(
         Entry("core/lyn", "lyn", true, "dir", 1),
-        Entry("core/lyn.json", "lyn.json", false, "json", 1),
+        Entry("core/lyn/lyn.json", "lyn.json", false, "json", 1),
     ),
     "core/lyn" to listOf(
         Entry("core/lyn/src", "src", true, "dir", 2),
@@ -58,7 +58,7 @@ private val children = mapOf(
     ),
     "core/lyn/src" to listOf(
         Entry("core/lyn/src/main.lyn", "main.lyn", false, "lyn", 3),
-        Entry("core/lyn/src/pty.lyn", "pty.lyn", false, "lyn", 3),
+        Entry("core/lyn/src/sandbox.lyn", "sandbox.lyn", false, "lyn", 3),
         Entry("core/lyn/src/agent.lyn", "agent.lyn", false, "lyn", 3),
     ),
 )

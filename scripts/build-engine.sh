@@ -1,64 +1,95 @@
 #!/usr/bin/env bash
-# Builds the Excode core engine with the Lyn toolchain and cross-compiles the
-# AArch64 Android artifact that ships in jniLibs/arm64-v8a/libexcode_core.so.
+# Builds the Lyn core engine: verify, test, host smoke run, then the AArch64
+# Android artifact that ships as jniLibs/arm64-v8a/libexcode_core.so.
 #
-# Requirements:
-#   lyn  1.3.0 or newer on PATH (https://github.com/Exelyn-Research/lyn-lang)
-#   ANDROID_NDK_HOME  points at an NDK with the linux-x86_64 LLVM toolchain
+#   scripts/build-engine.sh          full pipeline, needs an Android NDK
+#   scripts/build-engine.sh host     toolchain + tests + smoke run only
 #
-# Stages that cannot run yet are reported, not faked: the engine is being ported
-# module by module to the current Lyn dialect.
+# The toolchain is pinned by version and verified against the checksum that the
+# Lyn release publishes next to the archive, so a changed download cannot slip
+# into a release build.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 engine="$root/core/lyn"
-out="$root/android/app/src/main/jniLibs/arm64-v8a"
+mode="${1:-full}"
+lyn_version="${LYN_VERSION:-1.3.0}"
 abi="aarch64-linux-android26"
 
-command -v lyn >/dev/null || { echo "lyn toolchain not found on PATH" >&2; exit 1; }
+lyn_bin() { command -v lyn || true; }
+
+install_toolchain() {
+  case "$(uname -s)/$(uname -m)" in
+    Linux/x86_64) archive="lyn-linux-x86_64.tar.gz" ;;
+    Linux/aarch64 | Linux/arm64) archive="lyn-linux-aarch64.tar.gz" ;;
+    Darwin/arm64) archive="lyn-darwin-arm64.tar.gz" ;;
+    Darwin/x86_64) archive="lyn-darwin-x86_64.tar.gz" ;;
+    *) echo "unsupported host for the Lyn toolchain" >&2; exit 1 ;;
+  esac
+  base="https://github.com/Exelyn-Research/lyn-lang/releases/download/v${lyn_version}"
+  dest="${RUNNER_TEMP:-/tmp}/lyn-toolchain"
+  mkdir -p "$dest"
+  curl -fsSL "$base/$archive" -o "$dest/$archive"
+  curl -fsSL "$base/$archive.sha256" -o "$dest/$archive.sha256"
+  expected="$(awk 'NR==1{print $1}' "$dest/$archive.sha256")"
+  actual="$(cd "$dest" && sha256sum "$archive" | awk '{print $1}')"
+  [ "$expected" = "$actual" ] || { echo "lyn checksum mismatch" >&2; exit 1; }
+  tar -xzf "$dest/$archive" -C "$dest"
+  export PATH="$dest/lyn-${1:-}/bin:$dest/lyn/bin:$PATH"
+  echo "lyn toolchain $lyn_version from $base"
+}
+
+if [ -z "$(lyn_bin)" ]; then
+  install_toolchain
+  # The archive names its directory after the host triple; find the binary.
+  export PATH="$(dirname "$(find "${RUNNER_TEMP:-/tmp}/lyn-toolchain" -type f -name lyn -perm -u+x | head -1)"):$PATH"
+fi
 lyn version
 
-# 1. Every module that has been ported must verify on its own.
 shopt -s nullglob
-modules=("$engine"/src/*.lyn)
-fail=0
-for m in "${modules[@]}"; do
-  if ! lyn verify "$m" >/tmp/lyn-verify.out 2>&1; then
-    echo "verify failed: $m" >&2
-    cat /tmp/lyn-verify.out >&2
-    fail=1
-  fi
+for module in "$engine"/src/*.lyn; do
+  lyn verify "$module" >/dev/null
 done
-[ "$fail" -eq 0 ] || exit 2
-echo "verified ${#modules[@]} module file(s)"
+echo "verified $(ls "$engine"/src/*.lyn | wc -l) module file(s)"
 
-# 2. Tests live beside the modules so imports resolve in one compilation unit.
-tests=("$engine"/src/*_test.lyn)
-for t in "${tests[@]}"; do
-  lyn test "$t"
+for test_file in "$engine"/src/*_test.lyn; do
+  lyn test "$test_file"
 done
-
-# 3. The shipping artifact needs a complete engine entry point.
-if ! lyn verify "$engine/src/main.lyn" >/tmp/lyn-main.out 2>&1; then
-  echo "engine entry point not ported yet; no Android artifact produced" >&2
-  tail -5 /tmp/lyn-main.out >&2
-  exit 3
-fi
-
-ndk="${ANDROID_NDK_HOME:-/opt/android-sdk/ndk/27.2.12479018}"
-cc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/$abi-clang"
-runtime="$(lyn doctor | awk -F': ' '/runtime/{print $2}')"
-[ -x "$cc" ] || { echo "NDK clang not found: $cc" >&2; exit 4; }
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 lyn build "$engine/src/main.lyn" --release --emit-c "$work/core.c"
-mkdir -p "$out"
-# Static PIE: no NEEDED entries and no interpreter, so Android can exec it from
-# nativeLibraryDir while the lib*.so name keeps it in the packaged ABI set.
-"$cc" -O2 -static -I"$runtime" -o "$out/libexcode_core.so" \
-  "$work/core.c" "$runtime"/rt_*.c
+runtime="$(lyn doctor | awk -F': ' '/runtime/{print $2}')"
 
-"$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-all "$out/libexcode_core.so"
-ls -l "$out/libexcode_core.so"
+cc -O2 -I "$engine/c" -I "$runtime" -o "$work/excode-core" "$work/core.c" "$runtime"/rt_*.c
+echo "host engine: $(stat -c%s "$work/excode-core" 2>/dev/null || stat -f%z "$work/excode-core") bytes"
+python3 "$root/scripts/engine-smoke.py" "$work/excode-core"
+
+if [ "$mode" = "host" ]; then
+  exit 0
+fi
+
+ndk="${ANDROID_NDK_HOME:-}"
+if [ -z "$ndk" ]; then
+  ndk="$(find /opt/android-sdk/ndk /usr/local/lib/android/sdk/ndk -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort -V | tail -1 || true)"
+fi
+[ -n "$ndk" ] || { echo "no Android NDK found; set ANDROID_NDK_HOME" >&2; exit 1; }
+toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+[ -x "$toolchain/$abi-clang" ] || { echo "NDK clang missing under $toolchain" >&2; exit 1; }
+
+out="$root/android/app/src/main/jniLibs/arm64-v8a"
+mkdir -p "$out"
+# Static PIE: no NEEDED entries and no interpreter, so Android can execute the
+# file straight from nativeLibraryDir while the lib*.so name keeps it in the
+# packaged ABI set.
+"$toolchain/$abi-clang" -O2 -static -I "$engine/c" -I "$runtime" \
+  -o "$out/libexcode_core.so" "$work/core.c" "$runtime"/rt_*.c
+"$toolchain/llvm-strip" --strip-all "$out/libexcode_core.so"
+
+if ! "$toolchain/llvm-readelf" -d "$out/libexcode_core.so" | grep -q NEEDED; then
+  echo "elf: static, $(stat -c%s "$out/libexcode_core.so") bytes"
+else
+  echo "elf: unexpected dynamic dependencies" >&2
+  exit 1
+fi

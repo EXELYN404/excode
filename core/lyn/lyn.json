@@ -1,21 +1,16 @@
 {
   "name": "excode-core",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "entry": "src/main.lyn",
   "target": "aarch64-linux-android",
-  "allocator": "region",
-  "opt": "release",
+  "artifact": "libexcode_core.so",
+  "transport": "unix socket, newline-delimited JSON",
+  "shim": "c/excode_core.h",
   "modules": [
-    "fs",
-    "pty",
-    "buffer",
-    "syntax",
-    "agent",
-    "distro",
-    "support",
+    "main",
     "ipc",
-    "models",
     "sandbox",
-    "secrets"
+    "secrets",
+    "support"
   ]
 }

@@ -38,3 +38,6 @@ android/.idea
 # Python
 __pycache__/
 *.pyc
+
+# Engine artefact produced by scripts/build-engine.sh
+/android/app/src/main/jniLibs/

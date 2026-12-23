@@ -199,16 +199,13 @@ excode/
 │   │       └── theme/              colour and type tokens
 │   └── app/build.gradle.kts
 ├── core/lyn/                       Lyn core engine
-│   ├── src/main.lyn                bootstrap, dispatch table
-│   ├── src/ipc.lyn                 framing, client fan-out
-│   ├── src/fs.lyn                  workspace access, path confinement
-│   ├── src/buffer.lyn              piece-table text buffer
-│   ├── src/syntax.lyn              token index, completion, snippets
-│   ├── src/pty.lyn                 PTY sessions
-│   ├── src/agent.lyn               Acp / Cli / Rest / Socket adapters
-│   ├── src/distro.lyn              userspace package manager
-│   ├── src/models.lyn              on-device catalog, install, runtime
-│   ├── tests/                      engine tests
+│   ├── src/main.lyn                process entry point
+│   ├── src/ipc.lyn                 channel, handshake, dispatch
+│   ├── src/sandbox.lyn             path confinement, symlink and control-byte refusal
+│   ├── src/secrets.lyn             credential redaction
+│   ├── src/support.lyn             support channel descriptor
+│   ├── src/*_test.lyn              engine tests, run beside the modules
+│   ├── c/excode_core.h             transport shim: sockets, peer credentials, framing
 │   └── lyn.json                    module manifest
 ├── preview/                        interactive UI preview (browser)
 ├── docs/                           banner, showcase art, language reference
@@ -220,8 +217,8 @@ excode/
 The signed package is published on the [releases page](https://github.com/EXELYN404/excode/releases):
 
 ```bash
-curl -LO https://github.com/EXELYN404/excode/releases/download/v1.1.2-android/excode-1.1.2-arm64-v8a.apk
-adb install -r excode-1.1.2-arm64-v8a.apk
+curl -LO https://github.com/EXELYN404/excode/releases/download/v1.2.0-android/excode-1.2.0-arm64-v8a.apk
+adb install -r excode-1.2.0-arm64-v8a.apk
 ```
 
 ## Build
@@ -238,7 +235,7 @@ A tag that ends in `-android` builds the package, attaches it to that release
 and leaves the desktop workflow untouched:
 
 ```bash
-git tag v1.1.2-android && git push origin v1.1.2-android
+git tag v1.2.0-android && git push origin v1.2.0-android
 ```
 
 Before publishing, the workflow inspects the package: development sources
@@ -265,21 +262,25 @@ repository:
 | `EXCODE_KEY_ALIAS` | key alias |
 | `EXCODE_KEY_PASSWORD` | key password |
 
-The core engine is compiled with the Lyn toolchain:
+The core engine is compiled with the Lyn toolchain. `scripts/build-engine.sh`
+pins the toolchain version, verifies the download against the published
+checksum, verifies and tests every module, runs the engine on the host against
+its real channel, then cross-compiles the static AArch64 binary into
+`android/app/src/main/jniLibs/arm64-v8a/libexcode_core.so`:
 
 ```bash
-lyn build core/lyn --release        # → excode-core (aarch64-linux-android)
-lyn test  core/lyn
+scripts/build-engine.sh             # full pipeline, needs an Android NDK
+scripts/build-engine.sh host        # toolchain, tests and host smoke run
 ```
 
-The toolchain is not published, so CI checks the engine sources statically:
-module registration, bracket balance, cross-module calls, missing imports, and
-parity between the methods and events the UI uses and the ones `dispatch`
-serves.
+Lyn has no Android target of its own, so the release path is
+`lyn build --emit-c` followed by the NDK clang driver with `-static`. The
+result is a static PIE: no `NEEDED` entries and no interpreter, which is what
+Android requires before it will execute a file from `nativeLibraryDir`.
 
 ```bash
-python3 scripts/check_lyn.py        # engine sources
-python3 scripts/verify_models.py    # pinned model digests against the publisher
+python3 scripts/engine-smoke.py build/excode-core   # channel contract
+python3 scripts/verify_models.py                   # pinned model digests
 ```
 
 ## Adding a custom agent

@@ -1,108 +1,13 @@
-// EXCODE Core Engine — bootstrap and IPC dispatch.
-mod sandbox
-mod secrets
-mod fs
-mod pty
-mod buffer
-mod syntax
-mod agent
-mod distro
-mod models
-mod support
-mod ipc
+// Entry point of the Excode core engine. The process is started by the Android
+// service and lives for the lifetime of the app; all work arrives over the
+// private channel that `ipc.run_server` owns.
+import std.io
+import ipc
 
-use core::log
-
-pub const VERSION: str = "1.4.0"
-const SOCKET: str = "excode/core.sock"
-
-pub fn main(args: &[str]) -> i32 {
-    let socket = ipc::endpoint(SOCKET)
-    // The capability token is written before the socket is bound: the UI reads
-    // it once, and no caller can reach a method before the file exists.
-    let token = ipc::token()
-    if token.len() == 0 {
-        log::error("excode-core: cannot write capability token")
-        return 1
-    }
-
-    let listener = ipc::listen(&socket) or return 1
-
-    log::info("excode-core ${VERSION} listening on ${socket}")
-    defer { listener.close() }
-
-    loop {
-        pty::reap_idle()
-        let conn = listener.accept(1_000) or continue
-        ipc::serve(conn)
+fn main() -> int {
+    let status = run_server()
+    if status != 0 {
+        return status
     }
     return 0
-}
-
-// Boot descriptor: the UI reads the engine version and the support channel from
-// here once, instead of embedding either of them in the app.
-fn core_meta(params: ipc::Params) -> ipc::Reply {
-    return ipc::Reply::ok(Map {
-        "version": VERSION,
-        "target": "aarch64-linux-android",
-        "support": Map {
-            "vendor": support::VENDOR,
-            "url": support::URL,
-            "label": support::LABEL,
-        },
-    })
-}
-
-// Self-description of the confinement the engine enforces, so the UI can show
-// what is protected instead of assuming it.
-fn security_policy(params: ipc::Params) -> ipc::Reply {
-    return ipc::Reply::ok(Map {
-        "root": sandbox::root(),
-        "workspace_only": true,
-        "symlinks": "rejected",
-        "shells": pty::SHELLS,
-        "ipc": Map { "peer_uid": "required", "token": "required", "rate_limited": true },
-        "agents": Map {
-            "fs_capabilities": false,
-            "terminal_capabilities": false,
-            "event_allowlist": agent::EVENT_ALLOW,
-            "turn_budget_ms": 900_000,
-        },
-        "secrets": "redacted_on_emit",
-        "packages": "name_pattern+digest+checked_extract",
-    })
-}
-
-pub fn dispatch(frame: ipc::Frame) -> ipc::Reply {
-    match frame.method {
-        "fs.list"    => fs::list(frame.params),
-        "fs.read"    => fs::read(frame.params),
-        "fs.write"   => fs::write(frame.params),
-        "pty.open"   => pty::open(frame.params),
-        "pty.write"  => pty::write(frame.params),
-        "pty.resize" => pty::resize(frame.params),
-        "pty.close"  => pty::close(frame.params),
-        "pty.sessions" => pty::sessions(frame.params),
-        "buf.open"   => buffer::open(frame.params),
-        "buf.edit"   => buffer::edit(frame.params),
-        "buf.save"   => buffer::save(frame.params),
-        "lang.index" => syntax::index(frame.params),
-        "agent.list" => agent::list(frame.params),
-        "agent.run"  => agent::run(frame.params),
-        "agent.approve" => agent::approve(frame.params),
-        "support.info" => support::info(frame.params),
-        "security.policy" => security_policy(frame.params),
-        "core.meta" => core_meta(frame.params),
-        "distro.list" => distro::list(frame.params),
-        "distro.install" => distro::install(frame.params),
-        "models.list" => models::list(frame.params),
-        "models.install" => models::install(frame.params),
-        "models.pause" => models::pause(frame.params),
-        "models.cancel" => models::cancel(frame.params),
-        "models.remove" => models::remove(frame.params),
-        "models.start" => models::start(frame.params),
-        "models.stop" => models::stop(frame.params),
-        "models.activate" => models::activate(frame.params),
-        _ => ipc::Reply::error("unknown_method"),
-    }
 }

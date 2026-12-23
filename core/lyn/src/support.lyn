@@ -9,9 +9,9 @@ const SUPPORT_BLURB: str = "Keep the engine, the userspace and the toolchain mov
 
 fn support_info() -> Json {
     let info = json.object()
-    json.set(info, "vendor", SUPPORT_VENDOR)
-    json.set(info, "url", SUPPORT_URL)
-    json.set(info, "label", SUPPORT_LABEL)
-    json.set(info, "blurb", SUPPORT_BLURB)
+    json.set_str(info, "vendor", SUPPORT_VENDOR)
+    json.set_str(info, "url", SUPPORT_URL)
+    json.set_str(info, "label", SUPPORT_LABEL)
+    json.set_str(info, "blurb", SUPPORT_BLURB)
     return info
 }

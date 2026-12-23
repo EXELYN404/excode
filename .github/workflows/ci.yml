@@ -40,11 +40,12 @@ jobs:
         with:
           python-version: "3.12"
 
-      # The Lyn toolchain is not published, so the sources are checked
-      # statically: module registration, bracket balance, cross-module calls,
-      # missing imports, and client/engine method and event parity.
-      - name: Check engine sources
-        run: python3 scripts/check_lyn.py
+      # The published Lyn toolchain compiles the engine, so this job runs the
+      # real compiler, the engine tests, and the channel smoke test instead of
+      # a static approximation. The script pins the toolchain version and
+      # verifies the archive checksum before it is used.
+      - name: Verify, test and smoke-run the engine
+        run: scripts/build-engine.sh host
 
   rust:
     name: Rust

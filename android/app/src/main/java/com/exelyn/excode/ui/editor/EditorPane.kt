@@ -73,7 +73,7 @@ fun EditorPane(core: CoreBridge, onKeySink: ((KeyToken) -> Unit) -> Unit) {
         mutableStateOf(
             listOf(
                 Doc("src/main.lyn", TextFieldValue(starter, TextRange(0))),
-                Doc("src/pty.lyn", TextFieldValue("// PTY bridge\nmod pty\n", TextRange(0))),
+                Doc("src/sandbox.lyn", TextFieldValue("// Path confinement\nimport std.fs\n", TextRange(0))),
                 Doc("lyn.json", TextFieldValue("{\n  \"name\": \"excode-core\"\n}\n", TextRange(0))),
             )
         )

@@ -63,10 +63,10 @@ fun AgentPane(core: CoreBridge, store: AgentConfigStore) {
         mutableStateOf<List<Turn>>(
             listOf(
                 Turn.User("Add a bounded read loop to the PTY bridge."),
-                Turn.Tool("read_file", "core/lyn/src/pty.lyn"),
+                Turn.Tool("read_file", "core/lyn/src/sandbox.lyn"),
                 Turn.Agent("I will cap the reader at one chunk per frame and forward output through the event channel."),
                 Turn.Diff(
-                    path = "core/lyn/src/pty.lyn",
+                    path = "core/lyn/src/sandbox.lyn",
                     removed = "while true {\n    let n = io::read(master, buf)\n    emit(buf)\n}",
                     added = "while true {\n    let n = io::read(master, buf, READ_CHUNK)\n    emit(buf.slice(0, n))\n}",
                 ),

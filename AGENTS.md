@@ -111,5 +111,7 @@ explains the reasoning and the code that implements each one.
   file cannot close the fence early by containing the marker.
 - New tests for a security control are part of the change that adds the control;
   `android/app/src/test/java/com/exelyn/excode/core` holds the current set.
-- The engine changes only pass review with `python3 scripts/check_lyn.py`
-  reporting no problems; CI runs it on every pull request.
+- Engine changes only pass review with `scripts/build-engine.sh host` reporting
+  no problems: it verifies every module with the pinned Lyn toolchain, runs the
+  engine tests, and drives the channel smoke test. CI runs it on every pull
+  request.

@@ -24,8 +24,8 @@ android {
         applicationId = "com.exelyn.excode"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.1.2"
+        versionCode = 5
+        versionName = "1.2.0"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
@@ -56,6 +56,9 @@ android {
 
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}")
+        // The engine is a prebuilt static executable; the packaging step must
+        // hand it to the device untouched.
+        jniLibs.keepDebugSymbols += "**/libexcode_core.so"
     }
 }
 
