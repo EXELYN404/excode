@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Composable
+import java.io.File
 import java.util.Calendar
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
@@ -172,6 +173,11 @@ class AndroidEnv(
             url = url,
             blurb = info.optString("blurb", ""),
         )
+    }
+
+    override fun agentCredential(id: String): Boolean {
+        val home = File(File(File(root), ".excode"), "agents")
+        return File(File(home, id), "auth.json").let { it.isFile && it.length() > 0 }
     }
 
     override fun openUrl(url: String) {

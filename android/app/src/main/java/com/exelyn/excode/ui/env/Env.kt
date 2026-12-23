@@ -71,6 +71,12 @@ interface ExcodeEnv {
     val images: ExcodeImages
     fun support(): SupportInfo?
     fun openUrl(url: String)
+
+    /** True once the vendor CLI has stored a usable credential for this agent. */
+    fun agentCredential(id: String): Boolean
+
+    /** Opens the vendor's own sign-in page for this agent. */
+    fun signIn(id: String, url: String) = openUrl(url)
     fun newShell(onData: (String) -> Unit, onExit: (Int) -> Unit): Pty
     fun validatePatchTarget(path: String): Boolean
 

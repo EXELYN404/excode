@@ -146,7 +146,12 @@ fun AgentSheet(state: ExcodeState) {
                 mark = "excode_app_icon",
                 glyph = "sparkle",
                 onClick = {
-                    state.selectAgent(if (bundledConnected) "No agent connected" else bundled.name, bundled.detail)
+                    if (bundledConnected) {
+                        state.selectAgent("No agent connected", bundled.detail)
+                    } else {
+                        state.setupTarget = "bundled"
+                        state.sheet = SheetId.AgentSetup
+                    }
                 },
             )
             catalogue.forEach { agent ->
@@ -164,6 +169,7 @@ fun AgentSheet(state: ExcodeState) {
                     actionLabel = action,
                     highlighted = connected,
                     mark = agent.mark,
+                    plate = agent.plate,
                     logoSize = 26,
                     badge = if (connected) null else "Catalog",
                     dimmed = !agent.supported,
@@ -175,8 +181,8 @@ fun AgentSheet(state: ExcodeState) {
                             busy = "connect:" + agent.id
                             delay(450)
                             busy = null
-                            state.selectAgent(agent.name, agent.meta)
-                            state.sheet = SheetId.AgentConfig
+                            state.setupTarget = agent.id
+                            state.sheet = SheetId.AgentSetup
                         }
                     },
                 )
@@ -201,8 +207,8 @@ fun AgentSheet(state: ExcodeState) {
                     mark = preset.brand?.let { "brand_$it" },
                     glyph = preset.glyph,
                     onClick = {
-                        state.selectAgent(preset.name, preset.meta)
-                        state.sheet = SheetId.AgentConfig
+                        state.setupTarget = preset.id
+                        state.sheet = SheetId.AgentSetup
                     },
                 )
             }
@@ -418,6 +424,7 @@ internal fun PickRow(
     actionLabel: String?,
     highlighted: Boolean = false,
     mark: String? = null,
+    plate: Boolean = false,
     glyph: String = "sparkle",
     dimmed: Boolean = false,
     badge: String? = null,
@@ -443,7 +450,7 @@ internal fun PickRow(
             Box(
                 Modifier.size(if (logoSize > 26) 36.dp else 26.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFF111111)),
                 contentAlignment = Alignment.Center,
-            ) { AgentMark(mark, title, 15, glyph) }
+            ) { AgentMark(mark, title, 15, glyph, plate) }
         }
         Row(
             Modifier.width(110.dp),

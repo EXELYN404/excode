@@ -35,7 +35,7 @@ data class AgentRef(val name: String, val detail: String) {
 }
 
 /** Every overlay the interface can raise, in one place. */
-enum class SheetId { Github, Repo, Model, Folder, AgentConfig, AgentSetup, NewFile }
+enum class SheetId { Github, Repo, Model, Folder, AgentSetup, NewFile }
 
 data class SessionItem(val title: String, val detail: String, val active: Boolean = false)
 
@@ -112,6 +112,7 @@ class ExcodeState(val prefs: Prefs) {
     var runSheet by mutableStateOf(false)
     var settings by mutableStateOf(false)
     var sheet by mutableStateOf<SheetId?>(null)
+    var setupTarget by mutableStateOf<String?>(null)
     var drawer by mutableStateOf(false)
     var island by mutableStateOf(0)
     var shellPid by mutableStateOf(412)

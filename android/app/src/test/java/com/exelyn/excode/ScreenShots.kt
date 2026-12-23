@@ -102,7 +102,14 @@ class ScreenShots {
         )
         messages += com.exelyn.excode.ui.app.Message(
             com.exelyn.excode.ui.app.Message.Role.Agent,
-            "Opened core/pty.lyn. The bridge reads the master fd in 4 KiB chunks and emits each \nread back to the pane, so resizing the window only sets the winsize ioctl.",
+            "Opened `core/pty.lyn`. The bridge reads the master fd in 4 KiB chunks and emits each " +
+                "read back to the pane, so resizing the window only sets the winsize ioctl.\n\n" +
+                "```lyn core/pty.lyn\n" +
+                "fn resize(master: Ptr, rows: u16, cols: u16) !Io {\n" +
+                "    let size = Winsize(rows: rows, cols: cols)\n" +
+                "    io::ioctl(master, TIOCSWINSZ, &size)\n" +
+                "}\n" +
+                "```",
         )
     }
 
@@ -163,14 +170,20 @@ class ScreenShots {
     }
 
     @Test
-    fun agentConfigSheet() = workspace("sheet-agent-config") {
-        selectAgent("Custom CLI Agent", "Runs a binary inside the Exelyn shell")
-        sheet = SheetId.AgentConfig
+    fun agentSetupClaude() = workspace("sheet-agent-setup") {
+        setupTarget = "claude-acp"
+        sheet = SheetId.AgentSetup
     }
 
     @Test
-    fun agentSetupSheet() = workspace("sheet-agent-setup") {
-        selectAgent("Custom CLI Agent", "Runs a binary inside the Exelyn shell")
+    fun agentSetupProvider() = workspace("sheet-agent-setup-provider") {
+        setupTarget = "openrouter"
+        sheet = SheetId.AgentSetup
+    }
+
+    @Test
+    fun agentSetupLocal() = workspace("sheet-agent-setup-local") {
+        setupTarget = "ollama"
         sheet = SheetId.AgentSetup
     }
 

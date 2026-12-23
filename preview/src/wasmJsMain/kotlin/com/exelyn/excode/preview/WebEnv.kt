@@ -116,8 +116,18 @@ class WebEnv : ExcodeEnv {
         blurb = "The engine, the userspace and the toolchain are built in the open. Support keeps the releases shipping.",
     )
 
+    /** A browser build has no CLI credential file, so a launched tab stands in for the return. */
+    private val launched = mutableSetOf<String>()
+
+    override fun agentCredential(id: String): Boolean = launched.contains(id)
+
     override fun openUrl(url: String) {
         window.open(url, "_blank")
+    }
+
+    override fun signIn(id: String, url: String) {
+        launched += id
+        openUrl(url)
     }
 
     override fun newShell(onData: (String) -> Unit, onExit: (Int) -> Unit): Pty = PreviewShell(onData, onExit)

@@ -42,7 +42,6 @@ import com.exelyn.excode.ui.home.HomePane
 import com.exelyn.excode.ui.settings.SettingsState
 import com.exelyn.excode.ui.settings.SettingsSurface
 import com.exelyn.excode.ui.app.SheetId
-import com.exelyn.excode.ui.sheets.AgentConfigSheet
 import com.exelyn.excode.ui.sheets.AgentSetupSheet
 import com.exelyn.excode.ui.sheets.AgentSheet
 import com.exelyn.excode.ui.sheets.FolderSheet
@@ -94,7 +93,7 @@ fun WorkspaceScreen(state: ExcodeState) {
                     Pane.Explorer -> ExplorerPane(onOpen = { state.pane = Pane.Editor })
                     Pane.Editor -> EditorPane(onKeySink = { keySink = it }, completionsPinned = state.completions)
                     Pane.Shell -> ShellPane(onKeySink = { keySink = it })
-                    Pane.Agent -> AgentPane()
+                    Pane.Agent -> AgentPane(state)
                 }
             }
             if (LocalKeyboardVisible.current) ExtraKeysBar(onKey = { keySink(it) })
@@ -142,7 +141,6 @@ fun WorkspaceScreen(state: ExcodeState) {
             SheetId.Repo -> RepoSheet(state)
             SheetId.Model -> ModelSheet(state)
             SheetId.Folder -> FolderSheet(state)
-            SheetId.AgentConfig -> AgentConfigSheet(state)
             SheetId.AgentSetup -> AgentSetupSheet(state)
             SheetId.NewFile -> NewFileSheet(state)
             null -> Unit

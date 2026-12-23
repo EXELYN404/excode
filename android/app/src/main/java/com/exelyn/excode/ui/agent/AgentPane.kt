@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -35,6 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.exelyn.excode.ui.chat.Markdown
+import com.exelyn.excode.ui.app.ExcodeState
+import com.exelyn.excode.ui.app.SheetId
 import com.exelyn.excode.ui.shell.Dot
 import com.exelyn.excode.ui.shell.Glyph
 import com.exelyn.excode.ui.shell.GlyphKind
@@ -51,7 +53,7 @@ private sealed interface Turn {
 }
 
 @Composable
-fun AgentPane() {
+fun AgentPane(state: ExcodeState) {
     val env = LocalEnv.current
     var saved by remember { mutableStateOf(env.agents.instances()) }
     var agents by remember {
@@ -67,7 +69,20 @@ fun AgentPane() {
             listOf(
                 Turn.User("Add a bounded read loop to the PTY bridge."),
                 Turn.Tool("read_file", "core/lyn/src/sandbox.lyn"),
-                Turn.Agent("I will cap the reader at one chunk per frame and forward output through the event channel."),
+                Turn.Agent(
+                    "I will cap the reader at one chunk per frame and forward output through the event channel.\n\n" +
+                        "```lyn core/lyn/src/pty.lyn\n" +
+                        "// bounded read: one chunk per frame\n" +
+                        "fn pump(master: Ptr, frame: Channel<Chunk>) !Io {\n" +
+                        "    let mut buf: [u8; 4096] = [0; 4096]\n" +
+                        "    while let n = io::read(master, buf) {\n" +
+                        "        frame.send(Chunk(buf.slice(0, n)))\n" +
+                        "        await frame.drain()\n" +
+                        "    }\n" +
+                        "}\n" +
+                        "```\n\n" +
+                        "The loop yields to the scheduler between reads, so a slow consumer cannot stall the shell."
+                ),
                 Turn.Diff(
                     path = "core/lyn/src/sandbox.lyn",
                     removed = "while true {\n    let n = io::read(master, buf)\n    emit(buf)\n}",
@@ -142,8 +157,8 @@ fun AgentPane() {
                     )
                 }
                 when (turn) {
-                    is Turn.User -> Bubble(turn.text, Excode.fg, Excode.hover, Alignment.End)
-                    is Turn.Agent -> Bubble(turn.text, Excode.fg, Excode.raised, Alignment.Start, accent = Excode.purple)
+                    is Turn.User -> Message("You", turn.text)
+                    is Turn.Agent -> Message(active.name, turn.text)
                     is Turn.Tool -> Row(
                         Modifier
                             .clip(RoundedCornerShape(8.dp))
@@ -185,6 +200,29 @@ fun AgentPane() {
                     modifier = Modifier.weight(1f),
                 )
             }
+            Row(
+                Modifier
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (state.mode == "ask") Excode.cyan.copy(alpha = 0.16f) else Color(0x0DFFFFFF))
+                    .border(1.dp, if (state.mode == "ask") Excode.cyan.copy(alpha = 0.4f) else Excode.lineSoft, RoundedCornerShape(7.dp))
+                    .clickable { state.cycleMode() }
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (state.mode == "ask") "Ask" else "Agent",
+                    style = ExcodeType.caption.copy(fontSize = 11.sp),
+                    color = if (state.mode == "ask") Excode.cyan else Excode.muted,
+                )
+            }
+            Text(
+                state.model,
+                style = ExcodeType.caption.copy(fontSize = 11.sp),
+                color = Excode.subtle,
+                maxLines = 1,
+                modifier = Modifier.clickable { state.sheet = SheetId.Model },
+            )
             Row(
                 Modifier
                     .height(34.dp)
@@ -398,24 +436,15 @@ private fun guardMessage(code: String): String = when (code) {
 }
 
 @Composable
-private fun Bubble(
-    text: String,
-    fg: Color,
-    bg: Color,
-    align: Alignment.Horizontal,
-    accent: Color? = null,
-) {
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = align) {
-        Row(
-            Modifier
-                .width(300.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(bg)
-                .then(if (accent != null) Modifier.border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(10.dp)) else Modifier)
-                .padding(10.dp),
-        ) {
-            Text(text, style = ExcodeType.codeSmall.copy(color = fg))
-        }
+private fun Message(label: String, text: String) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            label.uppercase(),
+            style = ExcodeType.caption.copy(fontSize = 10.sp, letterSpacing = 0.7.sp),
+            color = Excode.subtle,
+            modifier = Modifier.padding(bottom = 5.dp),
+        )
+        Markdown(text)
     }
 }
 

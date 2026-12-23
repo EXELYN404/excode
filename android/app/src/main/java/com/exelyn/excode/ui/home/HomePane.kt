@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.exelyn.excode.ui.app.ExcodeState
 import com.exelyn.excode.ui.app.Message
+import com.exelyn.excode.ui.chat.Markdown
 import com.exelyn.excode.ui.theme.Excode
 import com.exelyn.excode.ui.theme.ExcodeType
 import com.exelyn.excode.ui.ux.Glyph
@@ -170,47 +171,26 @@ private fun HomeAction(icon: String, label: String, primary: Boolean, modifier: 
 
 @Composable
 private fun ThreadRow(message: Message) {
-    val user = message.role == Message.Role.User
     val system = message.role == Message.Role.System
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(bottom = 22.dp)
-            .then(
-                if (user) Modifier.clip(shape).background(Color(0xFF101010)).border(1.dp, Color(0xFF1E1E1E), shape)
-                else Modifier,
+    Column(Modifier.fillMaxWidth().padding(bottom = 22.dp)) {
+        Text(
+            when (message.role) {
+                Message.Role.User -> "You"
+                Message.Role.Agent -> "Assistant"
+                Message.Role.System -> "System"
+            },
+            style = ExcodeType.monoText.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.7.sp,
             ),
-        verticalAlignment = Alignment.Top,
-    ) {
-        if (user) Box(Modifier.width(2.dp).height(IntrinsicSize.Min).fillMaxHeight().background(Color(0xFF343434)))
-        Column(
-            Modifier
-                .weight(1f)
-                .then(if (user) Modifier.padding(start = 12.dp, end = 13.dp, top = 10.dp, bottom = 10.dp) else Modifier),
-        ) {
-            Text(
-                when (message.role) {
-                    Message.Role.User -> "You"
-                    Message.Role.Agent -> "Assistant"
-                    Message.Role.System -> "System"
-                },
-                style = ExcodeType.monoText.copy(
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.7.sp,
-                ),
-                color = if (user) Color(0xFF9C9C9C) else Excode.subtle,
-                modifier = Modifier.padding(bottom = 5.dp),
-            )
-            Text(
-                message.text,
-                style = ExcodeType.body.copy(
-                    fontSize = if (system) 12.sp else 13.5.sp,
-                    lineHeight = if (system) 20.sp else 22.7.sp,
-                ),
-                color = if (system) Excode.subtle else Excode.fg,
-            )
+            color = Excode.subtle,
+            modifier = Modifier.padding(bottom = 5.dp),
+        )
+        if (system) {
+            Text(message.text, style = ExcodeType.body.copy(fontSize = 12.sp, lineHeight = 20.sp), color = Excode.subtle)
+        } else {
+            Markdown(message.text)
         }
     }
 }

@@ -340,7 +340,10 @@ fun ModelSheet(state: ExcodeState) {
         }
 
         SearchField(query, "Search models") { query = it }
-        val list = models.filter { query.isBlank() || it.contains(query, true) }
+        val localIds = LocalModelCatalog.models.flatMap { m -> listOf(m.id) + m.quants.map { "${m.id}:${it.quant}" } }
+        val list = models
+            .filter { it !in localIds }
+            .filter { query.isBlank() || it.contains(query, true) }
         if (list.isEmpty()) {
             Text(
                 if (models.isEmpty()) "This agent reports no model list." else "No model matches that search.",
@@ -348,6 +351,9 @@ fun ModelSheet(state: ExcodeState) {
                 color = Color(0xFF777777),
                 modifier = Modifier.padding(vertical = 8.dp),
             )
+        }
+        if (list.isNotEmpty()) {
+            Text("REMOTE MODELS", style = ExcodeType.eyebrow, color = Color(0xFF777777))
         }
         list.forEach { name ->
             ModelRow(
