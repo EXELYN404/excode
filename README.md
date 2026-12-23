@@ -6,7 +6,7 @@
 
 **A local-first code workspace for Android, built on the Lyn core engine.**
 
-[![Version](https://img.shields.io/badge/version-1.1.1-ededed?style=flat-square)](./RELEASE_NOTES.md)
+[![Version](https://img.shields.io/badge/version-1.1.2-ededed?style=flat-square)](./RELEASE_NOTES.md)
 [![Core](https://img.shields.io/badge/core-Lyn%201.3-1f6feb?style=flat-square)](./core/lyn)
 [![Platform](https://img.shields.io/badge/platform-Android%208%2B-3ddc84?style=flat-square)](./android)
 [![UI](https://img.shields.io/badge/ui-Jetpack%20Compose-4285f4?style=flat-square)](./android/app/src/main/java/com/exelyn/excode/ui)
@@ -220,8 +220,8 @@ excode/
 The signed package is published on the [releases page](https://github.com/EXELYN404/excode/releases):
 
 ```bash
-curl -LO https://github.com/EXELYN404/excode/releases/download/v1.1.1-android/excode-1.1.1-arm64-v8a.apk
-adb install -r excode-1.1.1-arm64-v8a.apk
+curl -LO https://github.com/EXELYN404/excode/releases/download/v1.1.2-android/excode-1.1.2-arm64-v8a.apk
+adb install -r excode-1.1.2-arm64-v8a.apk
 ```
 
 ## Build
@@ -238,7 +238,7 @@ A tag that ends in `-android` builds the package, attaches it to that release
 and leaves the desktop workflow untouched:
 
 ```bash
-git tag v1.1.1-android && git push origin v1.1.1-android
+git tag v1.1.2-android && git push origin v1.1.2-android
 ```
 
 Before publishing, the workflow inspects the package: development sources

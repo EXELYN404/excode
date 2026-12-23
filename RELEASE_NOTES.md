@@ -1,3 +1,43 @@
+# EXCODE v1.1.2 — Android
+
+Security release: the agent workspace is reachable, and every boundary the audit
+listed is enforced and covered by a test.
+
+## Package
+- `excode-1.1.2-arm64-v8a.apk`, signed with the Exelyn Research release key
+- Application id `com.exelyn.excode`, minimum Android 8.0 (API 26), target API 35
+- versionCode 4
+
+## Security
+- Agent configuration is validated when it is saved: hosted endpoints must be
+  `https`, plain `http` is accepted only on loopback, socket endpoints must live
+  in app storage, and a CLI binary must be a path relative to app storage. A
+  refused save writes nothing.
+- Agent credentials live in the Android Keystore envelope; the key is never
+  written to ordinary preferences.
+- The agent has its own workspace tab, so the patch review gate is part of the
+  normal flow: accept stays disabled unless the target resolves inside the
+  project.
+- The local channel refuses any peer that is not this app's uid, requires the
+  per-run token, and waits for the engine acknowledgement before it queues work.
+- Workspace content sent to an agent is fenced with a per-turn nonce, so a file
+  cannot close the fence by containing the marker.
+
+## Verification
+- 63 unit tests, 0 failures; the Android workflow runs them before it assembles
+  the package.
+- Static engine check: 12 modules, 28 dispatched methods, 14 allowed events.
+- Every pinned model digest re-checked against the publisher.
+
+## Known limitation
+This package does not bundle the Lyn core engine. The engine build product is
+`libexcode_core.so`, which requires the Lyn toolchain (`lyn build core/lyn`);
+that toolchain is not published, so no binary can be produced yet. The editor,
+workspace, agent configuration and settings run normally; terminal sessions and
+model downloads start working once the engine library is added to the package.
+
+---
+
 # EXCODE v1.1.1 — Android
 
 Launcher icon now uses the original Excode mark.
