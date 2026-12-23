@@ -123,11 +123,22 @@ jobs:
           version="${version%-android}"
           asset="excode-${version}-arm64-v8a.apk"
           cp "$apk" "$RUNNER_TEMP/$asset"
+          notes="$RUNNER_TEMP/notes.md"
+          awk -v want="$version" '
+            $0 ~ "^# EXCODE v" want " " { on = 1 }
+            on && /^---$/ { exit }
+            on { print }
+          ' RELEASE_NOTES.md > "$notes"
+          if [ ! -s "$notes" ]; then
+            echo "Signed Android package, arm64-v8a, Android 8.0 and later." > "$notes"
+          fi
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/$asset" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --title "EXCODE ${GITHUB_REF_NAME} — Android" --notes-file "$notes"
           else
             gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/$asset" \
               --repo "$GITHUB_REPOSITORY" \
-              --title "EXCODE ${version} — Android" \
-              --notes "Signed Android package, arm64-v8a, Android 8.0 and later."
+              --title "EXCODE ${GITHUB_REF_NAME} — Android" \
+              --notes-file "$notes"
           fi
