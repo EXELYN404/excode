@@ -130,41 +130,86 @@
     [60.0, 1690, 1840, 0.65],
   ];
 
-  const STIFFNESS = 90;
-  const DAMPING = 18;
-  const SUB = 240;
+  /* Keyframe times are arrival times, not targets to chase. A monotone
+     cubic spline through them keeps the camera moving across a whole
+     chapter instead of easing into every key and stalling, and the
+     Fritsch–Carlson limiter keeps the path inside the keyed framing so a
+     move never overshoots the composition it is heading for. */
+
+  const CAM_SUB = 480;
+  const CAM_OMEGA = 18;
+
+  function buildTrack(values) {
+    const ts = CAMERA_KEYS.map((k) => k[0]);
+    const n = ts.length;
+    const slope = [];
+    for (let i = 0; i < n - 1; i++) slope.push((values[i + 1] - values[i]) / (ts[i + 1] - ts[i]));
+
+    const m = new Array(n).fill(0);
+    for (let i = 1; i < n - 1; i++) {
+      m[i] = slope[i - 1] * slope[i] <= 0 ? 0 : (slope[i - 1] + slope[i]) / 2;
+    }
+    for (let i = 0; i < n - 1; i++) {
+      if (slope[i] === 0) {
+        m[i] = 0;
+        m[i + 1] = 0;
+        continue;
+      }
+      const a = m[i] / slope[i];
+      const b = m[i + 1] / slope[i];
+      const s = a * a + b * b;
+      if (s > 9) {
+        const k = 3 / Math.sqrt(s);
+        m[i] = k * a * slope[i];
+        m[i + 1] = k * b * slope[i];
+      }
+    }
+
+    return (t) => {
+      if (t <= ts[0]) return values[0];
+      if (t >= ts[n - 1]) return values[n - 1];
+      let i = 0;
+      while (i < n - 2 && ts[i + 1] <= t) i++;
+      const h = ts[i + 1] - ts[i];
+      const u = (t - ts[i]) / h;
+      const u2 = u * u;
+      const u3 = u2 * u;
+      return (2 * u3 - 3 * u2 + 1) * values[i] +
+        (u3 - 2 * u2 + u) * h * m[i] +
+        (-2 * u3 + 3 * u2) * values[i + 1] +
+        (u3 - u2) * h * m[i + 1];
+    };
+  }
+
+  const trackX = buildTrack(CAMERA_KEYS.map((k) => k[1]));
+  const trackY = buildTrack(CAMERA_KEYS.map((k) => k[2]));
+  const trackZ = buildTrack(CAMERA_KEYS.map((k) => Math.log(k[3])));
 
   const camera = (() => {
-    const n = DURATION * SUB + 1;
+    const n = DURATION * CAM_SUB + 1;
     const cx = new Float32Array(n);
     const cy = new Float32Array(n);
     const cz = new Float32Array(n);
-    let x = CAMERA_KEYS[0][1];
-    let y = CAMERA_KEYS[0][2];
-    let z = CAMERA_KEYS[0][3];
+    const dt = 1 / CAM_SUB;
+    const w = CAM_OMEGA;
+    const k = w * w;
+    const c = 2 * w;
+
+    let x = trackX(0);
+    let y = trackY(0);
+    let z = trackZ(0);
     let vx = 0;
     let vy = 0;
     let vz = 0;
-    const k = STIFFNESS;
-    const c = DAMPING;
-    const dt = 1 / SUB;
-    let key = 0;
+
     for (let i = 0; i < n; i++) {
-      const t = i / SUB;
-      while (key + 1 < CAMERA_KEYS.length && CAMERA_KEYS[key + 1][0] <= t) key++;
-      const target = CAMERA_KEYS[key];
-      const steps = 1;
-      for (let s = 0; s < steps; s++) {
-        const ax = k * (target[1] - x) - c * vx;
-        const ay = k * (target[2] - y) - c * vy;
-        const az = k * (target[3] - z) - c * vz;
-        vx += ax * dt;
-        vy += ay * dt;
-        vz += az * dt;
-        x += vx * dt;
-        y += vy * dt;
-        z += vz * dt;
-      }
+      const t = i / CAM_SUB;
+      vx += (k * (trackX(t) - x) - c * vx) * dt;
+      vy += (k * (trackY(t) - y) - c * vy) * dt;
+      vz += (k * (trackZ(t) - z) - c * vz) * dt;
+      x += vx * dt;
+      y += vy * dt;
+      z += vz * dt;
       cx[i] = x;
       cy[i] = y;
       cz[i] = z;
@@ -173,8 +218,15 @@
   })();
 
   function cameraAt(t) {
-    const i = clamp(Math.round(t * SUB), 0, camera.n - 1);
-    return { x: camera.cx[i], y: camera.cy[i], z: camera.cz[i] };
+    const p = clamp(t * CAM_SUB, 0, camera.n - 1);
+    const i = Math.floor(p);
+    const f = p - i;
+    const j = i + 1 < camera.n ? i + 1 : i;
+    return {
+      x: camera.cx[i] + (camera.cx[j] - camera.cx[i]) * f,
+      y: camera.cy[i] + (camera.cy[j] - camera.cy[i]) * f,
+      z: Math.exp(camera.cz[i] + (camera.cz[j] - camera.cz[i]) * f),
+    };
   }
 
   /* ── dom ─────────────────────────────────────────────────────────── */
