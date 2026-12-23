@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.exelyn.excode.core.CoreBridge
+import com.exelyn.excode.core.WorkspaceGuard
 import com.exelyn.excode.ui.shell.Dot
 import com.exelyn.excode.ui.shell.Glyph
 import com.exelyn.excode.ui.shell.GlyphKind
@@ -118,7 +119,7 @@ fun AgentPane(core: CoreBridge) {
                         Text(turn.name, style = ExcodeType.codeSmall.copy(color = Excode.cyan))
                         Text(turn.detail, style = ExcodeType.caption.copy(color = Excode.subtle))
                     }
-                    is Turn.Diff -> DiffCard(turn) { accepted ->
+                    is Turn.Diff -> DiffCard(turn, core.root) { accepted ->
                         turns.value = turns.value.map {
                             if (it === turn) (it as Turn.Diff).copy(resolved = accepted) else it
                         }
@@ -225,7 +226,10 @@ private fun Bubble(
 }
 
 @Composable
-private fun DiffCard(turn: Turn.Diff, onResolve: (Boolean) -> Unit) {
+private fun DiffCard(turn: Turn.Diff, root: java.io.File, onResolve: (Boolean) -> Unit) {
+    // A patch only reaches Accept when its target resolves inside the workspace.
+    val verdict = remember(turn.path) { runCatching { WorkspaceGuard.validatePatchTarget(root, turn.path) } }
+    val writable = verdict.isSuccess
     Column(
         Modifier
             .fillMaxWidth()
@@ -256,7 +260,20 @@ private fun DiffCard(turn: Turn.Diff, onResolve: (Boolean) -> Unit) {
             }
         }
         Hairline(Excode.line)
-        if (turn.resolved == null) {
+        if (!writable) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Glyph(GlyphKind.Shield, Excode.red, 12)
+                Text(
+                    "Blocked: target is outside the workspace",
+                    style = ExcodeType.caption.copy(color = Excode.red),
+                )
+            }
+        }
+        if (turn.resolved == null && writable) {
             Row(
                 Modifier.fillMaxWidth().padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -288,6 +305,12 @@ private fun DiffCard(turn: Turn.Diff, onResolve: (Boolean) -> Unit) {
                     }
                 }
             }
+        } else if (turn.resolved == null) {
+            Text(
+                text = "Review a patch that stays inside the project to apply it",
+                style = ExcodeType.caption.copy(color = Excode.subtle),
+                modifier = Modifier.padding(10.dp),
+            )
         } else {
             Text(
                 text = if (turn.resolved == true) "Applied to workspace" else "Change discarded",

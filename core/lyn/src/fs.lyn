@@ -1,27 +1,35 @@
-// Local workspace access. All paths are resolved against the workspace root
-// and rejected if they escape it.
+// Local workspace access. The scope is fixed: every request is resolved against
+// the workspace root by `sandbox`, which rejects absolute paths, `..` escapes,
+// symbolic links and locations that execute code on load.
 use core::fs as vfs
 use core::path
 
 const MAX_READ: usize = 8 * 1024 * 1024
-
-fn resolve(params: ipc::Params) -> Result<str, FsError> {
-    let root = params.str("root", "/data/data/com.exelyn.excode/files/workspace")
-    let rel = params.str("path", "")
-    let full = path::normalize(path::join(root, rel))
-    if !path::starts_with(full, root) { return Err(FsError::Escape) }
-    return Ok(full)
-}
+const MAX_WRITE: usize = 4 * 1024 * 1024
+const MAX_ENTRIES: usize = 4096
 
 pub fn list(params: ipc::Params) -> ipc::Reply {
-    let dir = resolve(params)?
-    let mut entries = Vec::with_capacity(64)
+    let dir = sandbox::resolve(params.str("path", "")) or |err| return deny(err)
+    let meta = vfs::metadata(dir) or |_| return ipc::Reply::error("missing")
+    if !meta.is_dir() {
+        return ipc::Reply::error("not_a_directory")
+    }
 
-    for entry in vfs::read_dir(dir)? {
-        let meta = entry.metadata()?
+    let mut entries = Vec::with_capacity(64)
+    for entry in vfs::read_dir(dir) or |_| return ipc::Reply::error("unreadable") {
+        if entries.len() >= MAX_ENTRIES {
+            break
+        }
+        let child = path::join(dir, entry.name())
+        let meta = entry.metadata() or continue
+        // Links are skipped rather than followed, so the tree cannot advertise a
+        // route out of the workspace.
+        if meta.is_symlink() {
+            continue
+        }
         entries.push(Map {
             "name": entry.name(),
-            "path": entry.relative_path(),
+            "path": sandbox::relative(child),
             "dir": meta.is_dir(),
             "size": meta.len(),
             "mtime": meta.modified(),
@@ -34,20 +42,54 @@ pub fn list(params: ipc::Params) -> ipc::Reply {
 }
 
 pub fn read(params: ipc::Params) -> ipc::Reply {
-    let file = resolve(params)?
-    let size = vfs::metadata(file)?.len()
-    if size > MAX_READ { return ipc::Reply::error("too_large") }
+    let rel = params.str("path", "")
+    if rel.len() == 0 {
+        return ipc::Reply::error("bad_path")
+    }
+    let file = sandbox::resolve_file(rel) or |err| return deny(err)
+    let meta = vfs::metadata(file) or |_| return ipc::Reply::error("missing")
+    if meta.len() > MAX_READ {
+        return ipc::Reply::error("too_large")
+    }
 
-    let bytes = vfs::read(file)?
+    let bytes = vfs::read(file) or |_| return ipc::Reply::error("unreadable")
     return ipc::Reply::ok(Map {
         "text": text::decode(bytes),
         "encoding": text::detect(bytes),
+        "path": sandbox::relative(file),
     })
 }
 
 pub fn write(params: ipc::Params) -> ipc::Reply {
-    let file = resolve(params)?
-    let text = params.str("text", "")
-    vfs::write_atomic(file, text::encode(text))
-    return ipc::Reply::ok(Map { "bytes": text::len(text) })
+    let rel = params.str("path", "")
+    if rel.len() == 0 {
+        return ipc::Reply::error("bad_path")
+    }
+    let file = sandbox::resolve_write(rel) or |err| return deny(err)
+    let bytes = text::encode(params.str("text", ""))
+    if !sandbox::size_ok(bytes.len(), MAX_WRITE) {
+        return ipc::Reply::error("too_large")
+    }
+
+    let parent = path::parent(file)
+    if parent.len() > 0 {
+        vfs::mkdir_all(parent) or |_| return ipc::Reply::error("unwritable")
+    }
+    // Atomic replace keeps the previous contents intact if the write fails, and
+    // 0600 keeps a half-written buffer out of reach of other applications.
+    vfs::write_atomic(file, bytes, 0o600) or |_| return ipc::Reply::error("unwritable")
+    return ipc::Reply::ok(Map { "bytes": bytes.len(), "path": sandbox::relative(file) })
+}
+
+fn deny(err: sandbox::SandboxError) -> ipc::Reply {
+    let code = match err {
+        sandbox::SandboxError::Escape => "path_escape",
+        sandbox::SandboxError::NotRelative => "path_not_relative",
+        sandbox::SandboxError::Symlink => "path_symlink",
+        sandbox::SandboxError::Forbidden => "path_forbidden",
+        sandbox::SandboxError::TooLarge => "too_large",
+        sandbox::SandboxError::NotRegular => "not_a_file",
+        sandbox::SandboxError::Empty => "bad_path",
+    }
+    return ipc::Reply::error(code)
 }

@@ -1,11 +1,25 @@
 // Local socket transport between the Kotlin UI and the Core Engine.
 // Framing: one JSON object per line, UTF-8, 1 MiB per frame.
+//
+// Access control has three layers:
+//   1. the socket lives in the app-private runtime directory and is chmod 0600,
+//   2. the peer uid must match the engine uid (SO_PEERCRED), and
+//   3. every frame must carry the per-run token handed to the UI at start-up.
+// A request that fails any layer is dropped before dispatch, so a process that
+// guesses the path still cannot reach `pty` or `fs`.
+use core::crypto
 use core::json
 use core::mem::Vec
 use core::net
+use core::os
+use core::text
 
 pub const MAX_FRAME: usize = 1024 * 1024
 const MAX_CLIENTS: usize = 4
+const MAX_METHOD: usize = 64
+const BURST: usize = 64
+const REFILL_PER_SEC: usize = 240
+const MAX_VIOLATIONS: usize = 32
 
 pub struct Frame {
     pub id: u64,
@@ -22,12 +36,40 @@ pub struct Reply {
 // Fan-out for `pty.data` and `agent.*` events. The UI holds one connection;
 // the cap keeps a second attach from doubling the output buffers.
 static mut CLIENTS: Vec<net::Conn> = Vec::with_capacity(MAX_CLIENTS)
+static mut TOKEN: str = ""
 
 pub fn endpoint(relative: str) -> str {
     return os::runtime_dir() + "/" + relative
 }
 
+/// Per-run capability token. Written 0600 next to the socket and read by the UI
+/// at start-up; regenerated on every engine launch.
+pub fn token() -> str {
+    if TOKEN.len() == 0 {
+        let secret = crypto::random_hex(32) or return ""
+        let file = endpoint("core.token")
+        if os::write_private(file, secret) {
+            TOKEN = secret
+        }
+    }
+    return TOKEN
+}
+
 pub fn listen(path: &str) -> Result<net::Listener, IpcError> {
+    let dir = os::runtime_dir()
+    os::mkdir_private(dir)
+    // A stale entry is removed, but a foreign one is not trusted: the engine
+    // only ever binds a path it just cleared itself.
+    if os::exists(path) {
+        if os::is_symlink(path) {
+            os::unlink(path)
+        } else if os::owner(path) != os::uid() {
+            return Err(IpcError::Listen)
+        } else {
+            os::unlink(path)
+        }
+    }
+
     let listener = net::unix_listen(path) or return Err(IpcError::Listen)
     os::chmod(path, 0o600)
     return Ok(listener)
@@ -39,6 +81,16 @@ pub fn serve(conn: net::Conn) {
         conn.close()
         return
     }
+    if net::peer_uid(conn) != os::uid() {
+        conn.write_line(Reply::error("unauthorized").encode())
+        conn.close()
+        return
+    }
+    if !handshake(conn) {
+        conn.write_line(Reply::error("unauthorized").encode())
+        conn.close()
+        return
+    }
 
     CLIENTS.push(conn)
     defer {
@@ -46,14 +98,36 @@ pub fn serve(conn: net::Conn) {
         conn.close()
     }
 
+    let mut budget = Bucket { tokens: BURST, refilled: os::monotonic_ms(), violations: 0 }
     loop {
         let line = conn.read_line(MAX_FRAME) or break
+        if !budget.take() {
+            budget.violations += 1
+            if budget.violations >= MAX_VIOLATIONS {
+                conn.write_line(Reply::error("rate_limited").encode())
+                break
+            }
+            conn.write_line(Reply::error("rate_limited").encode())
+            continue
+        }
+
         let reply = match parse(line) {
             Some(frame) => main::dispatch(frame),
             None => Reply::error("bad_frame"),
         }
         conn.write_line(reply.encode())
     }
+}
+
+/// First frame on every connection: `{"method":"hello","params":{"token":"…"}}`.
+fn handshake(conn: net::Conn) -> bool {
+    let line = conn.read_line(1024) or return false
+    let frame = json::parse(line) or return false
+    if json::str(frame, "method") or "" != "hello" {
+        return false
+    }
+    let presented = json::path(frame, "params.token") or return false
+    return crypto::constant_time_eq(presented, token())
 }
 
 pub fn emit(event: str, data: Map<str, json::Value>) {
@@ -65,17 +139,49 @@ pub fn emit(event: str, data: Map<str, json::Value>) {
     let line = json::encode(frame)
 
     for client in CLIENTS {
-        client.write_line(line)      // best effort: a slow reader is dropped by write_line
+        client.write_line(line)
     }
 }
 
 fn parse(line: str) -> Option<Frame> {
     let value = json::parse(line) or return None
+    let method = json::str(value, "method") or return None
+    if method.len() == 0 or method.len() > MAX_METHOD {
+        return None
+    }
+    if !text::is_method_name(method) {
+        return None
+    }
     return Some(Frame {
         id: json::u64(value, "id") or 0,
-        method: json::str(value, "method") or return None,
+        method: method,
         params: json::map(value, "params") or Map::new(),
     })
+}
+
+/// Token bucket: a runaway caller is throttled long before it can spin the CPU
+/// or flood the flash-backed log.
+struct Bucket {
+    tokens: usize,
+    refilled: u64,
+    violations: usize,
+}
+
+impl Bucket {
+    fn take(self: &mut Self) -> bool {
+        let now = os::monotonic_ms()
+        let elapsed = now - self.refilled
+        if elapsed >= 1000 {
+            let gained = (elapsed as usize / 1000) * REFILL_PER_SEC
+            self.tokens = min(BURST, self.tokens + gained)
+            self.refilled = now
+        }
+        if self.tokens == 0 {
+            return false
+        }
+        self.tokens -= 1
+        return true
+    }
 }
 
 impl Reply {

@@ -1,0 +1,162 @@
+// Workspace confinement. Every path that crosses the IPC boundary is resolved
+// here, and the workspace root is derived from the install location rather than
+// from the request, so a caller cannot widen the scope it was granted.
+use core::fs as vfs
+use core::os
+use core::path
+use core::text
+
+pub enum SandboxError {
+    Empty,
+    NotRelative,
+    Escape,
+    Symlink,
+    Forbidden,
+    TooLarge,
+    NotRegular,
+}
+
+/// Directories whose contents execute code for the runtime or for git.
+const WRITE_DENY: [str] = [
+    ".git/hooks/",
+    ".git/config",
+    ".git/modules/",
+    ".git/worktrees/",
+    ".excode/runtime/",
+]
+
+/// Files an agent may read but never rewrite through the engine.
+const READ_DENY: [str] = [
+    "core.token",
+    "run/core.sock",
+    "run/core.token",
+]
+
+pub fn root() -> str {
+    return os::data_dir() + "/workspace"
+}
+
+pub fn runtime_dir() -> str {
+    return os::data_dir() + "/run"
+}
+
+/// Resolves a caller-supplied relative path against the workspace root.
+pub fn resolve(rel: str) -> Result<str, SandboxError> {
+    if text::contains_control(rel) {
+        return Err(SandboxError::Forbidden)
+    }
+    if rel.len() == 0 {
+        return Ok(root())
+    }
+    if path::is_absolute(rel) {
+        return Err(SandboxError::NotRelative)
+    }
+
+    let full = path::normalize(path::join(root(), rel))
+    if !inside(&full) {
+        return Err(SandboxError::Escape)
+    }
+    if crosses_link(&full) {
+        return Err(SandboxError::Symlink)
+    }
+    return Ok(full)
+}
+
+/// Resolves a path that must point at an existing regular file.
+pub fn resolve_file(rel: str) -> Result<str, SandboxError> {
+    let full = resolve(rel)?
+    let meta = vfs::symlink_metadata(full) or return Err(SandboxError::NotRegular)
+    if meta.is_symlink() {
+        return Err(SandboxError::Symlink)
+    }
+    if !meta.is_file() {
+        return Err(SandboxError::NotRegular)
+    }
+    if denied(full, READ_DENY) {
+        return Err(SandboxError::Forbidden)
+    }
+    return Ok(full)
+}
+
+/// Resolves a destination for a write and refuses locations that execute code.
+pub fn resolve_write(rel: str) -> Result<str, SandboxError> {
+    let full = resolve(rel)?
+    if full == root() {
+        return Err(SandboxError::Forbidden)
+    }
+    if denied(full, WRITE_DENY) {
+        return Err(SandboxError::Forbidden)
+    }
+    if denied(full, READ_DENY) {
+        return Err(SandboxError::Forbidden)
+    }
+    return Ok(full)
+}
+
+/// True when the absolute path is the workspace root or below it.
+pub fn inside(full: str) -> bool {
+    let base = root()
+    if full == base {
+        return true
+    }
+    return path::starts_with(full, base + "/")
+}
+
+/// Rejects a path with any symbolic link on the segment chain. Links inside the
+/// workspace are refused outright: the engine never needs them to edit files.
+fn crosses_link(full: str) -> bool {
+    let mut current = full
+    let base = root()
+
+    loop {
+        match vfs::symlink_metadata(current) {
+            Some(meta) => if meta.is_symlink() { return true },
+            None => {}
+        }
+        if current == base {
+            return false
+        }
+        let parent = path::parent(current)
+        if parent.len() == 0 or parent == current {
+            return false
+        }
+        current = parent
+    }
+}
+
+fn denied(full: str, rules: [str]) -> bool {
+    let rel = relative(full)
+    for rule in rules {
+        if rule.ends_with("/") {
+            if path::starts_with(rel, rule) { return true }
+        } else if rel == rule {
+            return true
+        }
+    }
+    return false
+}
+
+/// Workspace-relative form of an absolute path; unchanged when already relative.
+pub fn relative(full: str) -> str {
+    let base = root()
+    if full == base {
+        return ""
+    }
+    if path::starts_with(full, base + "/") {
+        return full.slice(base.len() + 1, full.len())
+    }
+    return full
+}
+
+/// Human-facing check used by the diff gate before a patch is applied.
+pub fn patch_target(declared: str) -> Result<str, SandboxError> {
+    let rel = path::normalize(declared)
+    if text::contains_control(rel) or path::is_absolute(rel) {
+        return Err(SandboxError::Forbidden)
+    }
+    return resolve_write(rel)
+}
+
+pub fn size_ok(len: usize, cap: usize) -> bool {
+    return len <= cap
+}

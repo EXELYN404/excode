@@ -1,4 +1,6 @@
 // EXCODE Core Engine — bootstrap and IPC dispatch.
+mod sandbox
+mod secrets
 mod fs
 mod pty
 mod buffer
@@ -11,18 +13,27 @@ mod ipc
 
 use core::log
 
-pub const VERSION: str = "1.3.0"
+pub const VERSION: str = "1.4.0"
 const SOCKET: str = "excode/core.sock"
 
 pub fn main(args: &[str]) -> i32 {
     let socket = ipc::endpoint(SOCKET)
+    // The capability token is written before the socket is bound: the UI reads
+    // it once, and no caller can reach a method before the file exists.
+    let token = ipc::token()
+    if token.len() == 0 {
+        log::error("excode-core: cannot write capability token")
+        return 1
+    }
+
     let listener = ipc::listen(&socket) or return 1
 
     log::info("excode-core ${VERSION} listening on ${socket}")
     defer { listener.close() }
 
     loop {
-        let conn = listener.accept() or continue
+        pty::reap_idle()
+        let conn = listener.accept(1_000) or continue
         ipc::serve(conn)
     }
     return 0
@@ -39,6 +50,26 @@ fn core_meta(params: ipc::Params) -> ipc::Reply {
             "url": support::URL,
             "label": support::LABEL,
         },
+    })
+}
+
+// Self-description of the confinement the engine enforces, so the UI can show
+// what is protected instead of assuming it.
+fn security_policy(params: ipc::Params) -> ipc::Reply {
+    return ipc::Reply::ok(Map {
+        "root": sandbox::root(),
+        "workspace_only": true,
+        "symlinks": "rejected",
+        "shells": pty::SHELLS,
+        "ipc": Map { "peer_uid": "required", "token": "required", "rate_limited": true },
+        "agents": Map {
+            "fs_capabilities": false,
+            "terminal_capabilities": false,
+            "event_allowlist": agent::EVENT_ALLOW,
+            "turn_budget_ms": 900_000,
+        },
+        "secrets": "redacted_on_emit",
+        "packages": "name_pattern+digest+checked_extract",
     })
 }
 
@@ -60,6 +91,7 @@ pub fn dispatch(frame: ipc::Frame) -> ipc::Reply {
         "agent.run"  => agent::run(frame.params),
         "agent.approve" => agent::approve(frame.params),
         "support.info" => support::info(frame.params),
+        "security.policy" => security_policy(frame.params),
         "core.meta" => core_meta(frame.params),
         "distro.list" => distro::list(frame.params),
         "distro.install" => distro::install(frame.params),

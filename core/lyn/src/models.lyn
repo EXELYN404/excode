@@ -1,9 +1,13 @@
 // On-device models: catalog, resumable install, runtime supervision.
 //
 // Weights stay outside the bundle. The publisher's file is streamed into the
-// app's own storage, a pinned SHA-256 is checked, and only the verified file is
-// handed to the runtime. The runtime speaks the OpenAI chat API on loopback, so
-// the engine reaches it through the provider it already supports.
+// app's own storage over TLS from an allowlisted host, a pinned SHA-256 is
+// checked, and only the verified file is handed to the runtime.
+//
+// The runtime speaks the OpenAI chat API on loopback. Loopback is shared with
+// every other application on the device, so the runtime is started with a
+// random API key that only this process knows, and the port is accepted only
+// after it proves that it enforces that key.
 //
 // Events: models.progress { id, quant, state, bytes, total, speed }
 //         models.runtime  { state, id, quant, port, base }
@@ -44,9 +48,17 @@ pub struct Runtime {
     pub quant: str,
     pub port: u16,
     pub state: str,
+    key: str,
 }
 
-static mut RUNTIME: Runtime = Runtime { pid: 0, id: "", quant: "", port: 0, state: "stopped" }
+/// Hosts the weight host resolves to. A redirect outside this list is refused.
+const DOWNLOAD_HOSTS: [str] = [
+    "huggingface.co",
+    "cdn-lfs.huggingface.co",
+    "cdn-lfs-us-1.hf.co",
+]
+
+static mut RUNTIME: Runtime = Runtime { pid: 0, id: "", quant: "", port: 0, state: "stopped", key: "" }
 static mut CANCEL: bool = false
 
 fn root() -> str {
@@ -226,7 +238,14 @@ fn fetch(model: Model, variant: Variant) {
         return
     }
 
-    let mut request = net::get("https://huggingface.co/" + model.repo + "/resolve/main/" + variant.file)
+    let url = "https://huggingface.co/" + model.repo + "/resolve/main/" + variant.file
+    if !download_allowed(url) {
+        progress(model.id, variant.quant, "error", have, variant.size, 0)
+        return
+    }
+
+    let mut request = net::get(url, variant.size - have)
+    request = request.follow_redirects(2)
     if have > 0 {
         request = request.header("range", "bytes=" + text::from_u64(have) + "-")
     }
@@ -250,6 +269,12 @@ fn fetch(model: Model, variant: Variant) {
         let chunk = stream.read(CHUNK)
         if chunk.len() == 0 {
             break
+        }
+        if have + chunk.len() > variant.size {
+            sink.close()
+            fs::remove(part)
+            progress(model.id, variant.quant, "error", 0, variant.size, 0)
+            return
         }
         sink.write(chunk)
         have += chunk.len()
@@ -362,7 +387,17 @@ pub fn remove(params: ipc::Params) -> ipc::Reply {
 }
 
 fn healthy(port: u16) -> bool {
-    let probe = net::get("http://127.0.0.1:" + text::from_u16(port) + "/health")
+    let base = "http://127.0.0.1:" + text::from_u16(port)
+
+    // An unauthenticated probe must be rejected. A process that squatted the
+    // port cannot answer 401 for a key it has never seen, so this separates our
+    // runtime from a look-alike listener on the same loopback address.
+    let anonymous = net::get(base + "/health", 4096).send_stream() or return false
+    if anonymous.status != 401 {
+        return false
+    }
+
+    let probe = net::get(base + "/health", 4096).header("authorization", "Bearer " + RUNTIME.key)
     let stream = probe.send_stream() or return false
     return stream.status == 200
 }
@@ -385,18 +420,22 @@ pub fn start(params: ipc::Params) -> ipc::Reply {
     }
 
     let port = net::free_port()
+    let key = crypto::random_hex(32) or return ipc::Reply::error("key_failed")
+    RUNTIME.key = key
+
     let child = process::spawn(binary, [
         "--model", path_of(model.id, quant),
         "--alias", model.id,
         "--host", "127.0.0.1",
         "--port", text::from_u16(port),
+        "--api-key", key,
         "--ctx-size", text::from_usize(CONTEXT),
         "--threads", text::from_usize(os::cpu_count() - 1),
         "--jinja",
         "--no-webui",
     ], root()) or return ipc::Reply::error("spawn_failed")
 
-    RUNTIME = Runtime { pid: child.pid, id: model.id, quant: quant, port: port, state: "starting" }
+    RUNTIME = Runtime { pid: child.pid, id: model.id, quant: quant, port: port, state: "starting", key: key }
     ipc::emit("models.runtime", runtime_info())
 
     // Weights are mapped rather than copied, so readiness lands within a second
@@ -439,6 +478,7 @@ pub fn stop(params: ipc::Params) -> ipc::Reply {
     RUNTIME.pid = 0
     RUNTIME.id = ""
     RUNTIME.quant = ""
+    RUNTIME.key = ""
     ipc::emit("models.runtime", runtime_info())
     return list(params)
 }
@@ -459,6 +499,24 @@ pub fn activate(params: ipc::Params) -> ipc::Reply {
 
 fn base_url() -> str {
     return "http://127.0.0.1:" + text::from_u16(RUNTIME.port) + "/v1"
+}
+
+/// Bearer token the engine attaches when it talks to its own runtime.
+pub fn runtime_key() -> str {
+    return RUNTIME.key
+}
+
+fn download_allowed(url: str) -> bool {
+    let host = text::url_host(url) or return false
+    if text::url_scheme(url) or "" != "https" {
+        return false
+    }
+    for allowed in DOWNLOAD_HOSTS {
+        if host == allowed or text::ends_with(host, "." + allowed) {
+            return true
+        }
+    }
+    return false
 }
 
 fn runtime_info() -> Map<str, json::Value> {

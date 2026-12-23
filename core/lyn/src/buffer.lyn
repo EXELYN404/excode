@@ -18,11 +18,18 @@ pub struct Buffer {
     pub dirty: bool,
 }
 
+const MAX_BUFFER: usize = 8 * 1024 * 1024
+
 pub fn open(params: ipc::Params) -> ipc::Reply {
-    let path = params.str("path", "")
+    let path = sandbox::resolve_file(params.str("path", "")) or
+        return ipc::Reply::error("path_blocked")
+    let size = fs::size(path)
+    if !sandbox::size_ok(size, MAX_BUFFER) {
+        return ipc::Reply::error("too_large")
+    }
     let text = fs::read_text(path) or return ipc::Reply::error("read_failed")
 
-    let buffer = Buffer::from(path, text)
+    let buffer = Buffer::from(sandbox::relative(path), text)
     return ipc::Reply::ok(Map {
         "path": buffer.path,
         "text": buffer.text(),
@@ -51,6 +58,9 @@ pub fn edit(params: ipc::Params) -> ipc::Reply {
 
 pub fn save(params: ipc::Params) -> ipc::Reply {
     let mut buffer = params.buffer("buffer") or return ipc::Reply::error("no_buffer")
+    // The destination is re-checked at save time: a buffer opened before a path
+    // was replaced by a link cannot be written through that link.
+    sandbox::resolve_write(buffer.path) or return ipc::Reply::error("path_blocked")
     let bytes = buffer.flush() or return ipc::Reply::error("write_failed")
     return ipc::Reply::ok(Map { "bytes": bytes, "path": buffer.path })
 }
