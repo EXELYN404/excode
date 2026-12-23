@@ -10,7 +10,7 @@ controls that mitigate them, and where each control lives.
 | Layer | Location |
 | --- | --- |
 | Path confinement | `core/lyn/src/sandbox.lyn`, `android/…/core/WorkspaceGuard.kt` |
-| Terminal confinement | `android/…/ui/terminal` and the userspace PATH built by `CoreService` |
+| Terminal confinement | `core/lyn/src/pty.lyn` (session, window size, allowlisted environment), `android/…/core/TerminalSession.kt` |
 | Channel authentication | `core/lyn/src/ipc.lyn`, `android/…/core/SocketGuard.kt` |
 | Agent transport policy | `android/…/core/AgentEndpointPolicy.kt` |
 | Event filtering | `android/…/core/EventPolicy.kt` |

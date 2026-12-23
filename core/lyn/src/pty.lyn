@@ -1,0 +1,125 @@
+// Terminal sessions for the Exelyn shell.
+//
+// One pty per connection: the engine owns the master side, the child gets a new
+// session with the terminal as its controlling tty, the workspace as its
+// working directory and only allowlisted environment entries. Output is
+// reduced to plain text before it leaves the engine, because the panel renders
+// lines rather than a terminal emulator.
+import std.fs
+import std.io
+import ffi
+import sandbox
+
+const DEFAULT_ROWS: int = 24
+const DEFAULT_COLS: int = 80
+
+struct Session {
+    fd: int
+    pid: int
+}
+
+fn shell_on_path(path: str) -> Option<str> {
+    for dir in path.split(":") {
+        for name in ["ash", "mksh", "dash", "sh"] {
+            let candidate = dir + "/" + name
+            if fs.exists(candidate) {
+                return some(candidate)
+            }
+        }
+    }
+    if fs.exists("/system/bin/sh") {
+        return some("/system/bin/sh")
+    }
+    return none()
+}
+
+fn terminal_shell() -> Option<str> {
+    match io.env("PATH") {
+        some(path) => { return shell_on_path(path) }
+        _ => { return shell_on_path("/system/bin:/bin:/usr/bin") }
+    }
+}
+
+/// Byte values that a line-oriented panel cannot show, and the escape
+/// sequences that carry them.
+fn visible(raw: str) -> str {
+    let mut out = ""
+    let mut i = 0
+    let size = raw.len()
+    while i < size {
+        let code = xc_byte_at(raw, i)
+        if code == 27 {
+            i += 1
+            if i < size && xc_byte_at(raw, i) == 91 {
+                i += 1
+                while i < size {
+                    let final = xc_byte_at(raw, i)
+                    i += 1
+                    if final >= 64 && final <= 126 {
+                        break
+                    }
+                }
+            }
+            continue
+        }
+        if code == 13 || code == 7 || code == 8 || code == 0 {
+            i += 1
+            continue
+        }
+        out += raw.char_at(i)
+        i += 1
+    }
+    return out
+}
+
+fn start(rows: int, cols: int) -> Result<Session> {
+    let mut shell = ""
+    match terminal_shell() {
+        some(v) => { shell = v }
+        _ => { return err("no_shell") }
+    }
+    let master = xc_pty_open()
+    if master < 0 {
+        return err("pty_unavailable")
+    }
+    let height = if rows > 0 { rows } else { DEFAULT_ROWS }
+    let width = if cols > 0 { cols } else { DEFAULT_COLS }
+    let pid = xc_pty_spawn(master, shell, sandbox_root(), height, width)
+    if pid <= 0 {
+        xc_close_fd(master)
+        return err("spawn_failed")
+    }
+    xc_set_nonblock(master)
+    return ok(Session { fd: master, pid: pid })
+}
+
+fn read_chunk(fd: int) -> str {
+    let count = xc_read_ready(fd)
+    if count <= 0 {
+        return ""
+    }
+    return visible(text_of(xc_read_text()))
+}
+
+fn send_text(fd: int, text: str) -> bool {
+    if fd < 0 || text.len() == 0 {
+        return false
+    }
+    return xc_write_text(fd, text, text.len()) == text.len()
+}
+
+fn resize(fd: int, rows: int, cols: int) -> bool {
+    if fd < 0 {
+        return false
+    }
+    return xc_pty_resize(fd, rows, cols) == 0
+}
+
+fn stop(fd: int, pid: int) {
+    xc_kill_group(pid)
+    xc_close_fd(fd)
+}
+
+fn exit_code(pid: int, block: int) -> int {
+    return xc_wait_exit(pid, block)
+}

@@ -46,6 +46,10 @@ if [ -z "$(lyn_bin)" ]; then
 fi
 lyn version
 
+# The engine sources include the transport shim by name; teach the C driver
+# where it lives for tests, host builds and the Android cross-compile alike.
+export CPATH="$engine/c${CPATH:+:$CPATH}"
+
 shopt -s nullglob
 for module in "$engine"/src/*.lyn; do
   lyn verify "$module" >/dev/null

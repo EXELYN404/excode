@@ -1,6 +1,6 @@
 {
   "name": "excode-core",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "entry": "src/main.lyn",
   "target": "aarch64-linux-android",
   "artifact": "libexcode_core.so",
@@ -9,8 +9,10 @@
   "modules": [
     "main",
     "ipc",
+    "ffi",
     "sandbox",
     "secrets",
-    "support"
+    "support",
+    "pty"
   ]
 }

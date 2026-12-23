@@ -3,33 +3,26 @@
 // One unix socket, newline-delimited JSON, replies matched by frame id. The
 // kernel-reported peer uid must equal ours, and the first frame carries a token
 // that only this uid can read, so a foreign process cannot drive the engine.
+//
+// A connection may also own one terminal session. The loop polls the socket and
+// the pty together, so terminal output reaches the client while the engine is
+// idle, without a thread per session.
 import std.crypto
 import std.fs
 import std.io
 import std.json
 import std.time
+import ffi
 import sandbox
 import secrets
 import support
-@cimport("excode_core.h")
-
-extern "C" fn xc_listen_unix(path: cstr, backlog: int) -> int
-extern "C" fn xc_accept_same_uid(fd: int, uid: int) -> int
-extern "C" fn xc_read_line(fd: int, cap: int) -> int
-extern "C" fn xc_line_buffer() -> cstr
-extern "C" fn xc_write_all(fd: int, buf: cstr, len: int) -> int
-extern "C" fn xc_close_fd(fd: int)
-extern "C" fn xc_run_dir_ready(dir: cstr) -> int
-extern "C" fn xc_write_private(path: cstr, text: cstr) -> int
-extern "C" fn xc_unlink_quiet(path: cstr) -> int
-extern "C" fn xc_self_uid() -> int
-extern "C" fn xc_self_pid() -> int
-extern "C" fn xc_now_ms() -> int
+import pty
 
 const ENGINE_NAME: str = "excode-core"
-const ENGINE_VERSION: str = "2.0.0"
+const ENGINE_VERSION: str = "2.1.0"
 const FRAME_CAP: int = 262_144
 const READ_CAP: int = 2_097_152
+const POLL_MS: int = 400
 
 fn env_or(key: str, fallback: str) -> str {
     match io.env(key) {
@@ -104,6 +97,26 @@ fn send(fd: int, frame: Json) -> bool {
     return wrote == line.len()
 }
 
+fn event_text(name: str, key: str, value: str) -> Json {
+    let frame = json.object()
+    json.set_str(frame, "type", "event")
+    json.set_str(frame, "event", name)
+    let data = json.object()
+    json.set_str(data, key, value)
+    json.set(frame, "data", data)
+    return frame
+}
+
+fn event_int(name: str, key: str, value: int) -> Json {
+    let frame = json.object()
+    json.set_str(frame, "type", "event")
+    json.set_str(frame, "event", name)
+    let data = json.object()
+    json.set_int(data, key, value)
+    json.set(frame, "data", data)
+    return frame
+}
+
 fn meta(id: int) -> Json {
     let body = ok_frame(id)
     json.set_str(body, "engine", ENGINE_NAME)
@@ -113,7 +126,8 @@ fn meta(id: int) -> Json {
     json.set_int(body, "pid", xc_self_pid())
     json.set_int(body, "uid", xc_self_uid())
     json.set_str(body, "workspace", sandbox_root())
-    json.set_str(body, "modules", "fs,sandbox,secrets,ipc,support")
+    json.set_str(body, "modules", "ffi,ipc,sandbox,secrets,support,pty")
+    json.set_str(body, "terminal", "pty/session-per-connection")
     json.set(body, "support", support_info())
     return body
 }
@@ -127,6 +141,7 @@ fn policy(id: int) -> Json {
     json.set_int(body, "frame_cap", FRAME_CAP)
     json.set_str(body, "write_deny", ".git/hooks,.git/config,.git/modules,.git/worktrees,.excode/runtime")
     json.set_str(body, "read_deny", "core.token,run/core.sock,run/core.token")
+    json.set_str(body, "terminal_env", "PATH,HOME,TMPDIR,LANG,TZ,LD_LIBRARY_PATH,EXCODE_RUN_DIR,EXCODE_WORKSPACE")
     return body
 }
 
@@ -248,11 +263,6 @@ fn dispatch(method: str, frame: Json) -> Json {
     return err_frame(id, "unknown_method", "no such method")
 }
 
-/// Borrowed C text becomes an owned string at the boundary.
-fn text_of(value: cstr) -> str {
-    return value
-}
-
 fn read_frame(conn: int) -> Option<Json> {
     let count = xc_read_line(conn, FRAME_CAP)
     if count < 0 {
@@ -289,19 +299,109 @@ fn serve_connection(conn: int, expected_token: str) -> bool {
         }
     }
 
+    let mut fd = -1
+    let mut pid = -1
+
     while true {
-        match read_frame(conn) {
-            some(frame) => {
-                let method = field(frame, "method")
-                let reply = dispatch(method, frame)
-                if !send(conn, reply) {
-                    return true
+        let ready = xc_poll3(conn, fd, -1, POLL_MS)
+        if ready < 0 {
+            break
+        }
+
+        if ready % 2 == 1 {
+            match read_frame(conn) {
+                some(frame) => {
+                    let method = field(frame, "method")
+                    let id = frame_id(frame)
+                    let mut handled = true
+                    if method == "shell.start" {
+                        if fd >= 0 {
+                            send(conn, err_frame(id, "session_exists", "a terminal is already running"))
+                        } else {
+                            match start(param_int(frame, "rows", 24), param_int(frame, "cols", 80)) {
+                                ok(session) => {
+                                    fd = session.fd
+                                    pid = session.pid
+                                    let body = ok_frame(id)
+                                    json.set_int(body, "pid", pid)
+                                    json.set_int(body, "rows", param_int(frame, "rows", 24))
+                                    json.set_int(body, "cols", param_int(frame, "cols", 80))
+                                    send(conn, body)
+                                }
+                                err(code) => {
+                                    send(conn, err_frame(id, code, "terminal refused"))
+                                }
+                            }
+                        }
+                    } else if method == "shell.write" {
+                        if fd < 0 {
+                            send(conn, err_frame(id, "no_session", "start a terminal first"))
+                        } else {
+                            let text = param(frame, "text")
+                            if send_text(fd, text) {
+                                let body = ok_frame(id)
+                                json.set_int(body, "bytes", text.len())
+                                send(conn, body)
+                            } else {
+                                send(conn, err_frame(id, "write_failed", "terminal did not accept input"))
+                            }
+                        }
+                    } else if method == "shell.resize" {
+                        if fd < 0 {
+                            send(conn, err_frame(id, "no_session", "start a terminal first"))
+                        } else if resize(fd, param_int(frame, "rows", 24), param_int(frame, "cols", 80)) {
+                            send(conn, ok_frame(id))
+                        } else {
+                            send(conn, err_frame(id, "resize_failed", "window size refused"))
+                        }
+                    } else if method == "shell.stop" {
+                        if fd < 0 {
+                            send(conn, err_frame(id, "no_session", "start a terminal first"))
+                        } else {
+                            let closing = pid
+                            stop(fd, pid)
+                            fd = -1
+                            pid = -1
+                            let code = exit_code(closing, 1)
+                            send(conn, ok_frame(id))
+                            send(conn, event_int("pty.exit", "code", code))
+                        }
+                    } else {
+                        handled = false
+                    }
+
+                    if !handled {
+                        if !send(conn, dispatch(method, frame)) {
+                            break
+                        }
+                    }
+                }
+                _ => {
+                    break
                 }
             }
-            _ => {
-                return true
+        }
+
+        if fd >= 0 && (ready / 2) % 2 == 1 {
+            let got = xc_read_ready(fd)
+            if got > 0 {
+                let chunk = visible(text_of(xc_read_text()))
+                if chunk.len() > 0 {
+                    send(conn, event_text("pty.data", "text", chunk))
+                }
+            } else if got == 0 {
+                let closing = pid
+                xc_close_fd(fd)
+                fd = -1
+                pid = -1
+                let code = exit_code(closing, 1)
+                send(conn, event_int("pty.exit", "code", code))
             }
         }
+    }
+
+    if fd >= 0 {
+        stop(fd, pid)
     }
     return true
 }

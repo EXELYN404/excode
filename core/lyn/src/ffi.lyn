@@ -1,0 +1,37 @@
+// Kernel entry points used by the engine.
+//
+// The shim in `c/excode_core.h` owns the syscall shapes the language does not
+// model (sockaddr, peer credentials, winsize, poll records); the declarations
+// live here so every module sees the same names.
+@cimport("excode_core.h")
+
+extern "C" fn xc_listen_unix(path: cstr, backlog: int) -> int
+extern "C" fn xc_accept_same_uid(fd: int, uid: int) -> int
+extern "C" fn xc_read_line(fd: int, cap: int) -> int
+extern "C" fn xc_line_buffer() -> cstr
+extern "C" fn xc_write_all(fd: int, buf: cstr, len: int) -> int
+extern "C" fn xc_close_fd(fd: int)
+extern "C" fn xc_run_dir_ready(dir: cstr) -> int
+extern "C" fn xc_write_private(path: cstr, text: cstr) -> int
+extern "C" fn xc_unlink_quiet(path: cstr) -> int
+extern "C" fn xc_self_uid() -> int
+extern "C" fn xc_self_pid() -> int
+extern "C" fn xc_now_ms() -> int
+
+extern "C" fn xc_pty_open() -> int
+extern "C" fn xc_pty_spawn(master: int, shell: cstr, cwd: cstr, rows: int, cols: int) -> int
+extern "C" fn xc_pty_resize(master: int, rows: int, cols: int) -> int
+extern "C" fn xc_read_ready(fd: int) -> int
+extern "C" fn xc_read_text() -> cstr
+extern "C" fn xc_byte_at(text: cstr, index: int) -> int
+extern "C" fn xc_one_byte(value: int) -> cstr
+extern "C" fn xc_write_text(fd: int, text: cstr, len: int) -> int
+extern "C" fn xc_wait_exit(pid: int, block: int) -> int
+extern "C" fn xc_kill_group(pid: int)
+extern "C" fn xc_poll3(a: int, b: int, c: int, timeout_ms: int) -> int
+extern "C" fn xc_set_nonblock(fd: int) -> int
+
+/// Borrowed C text becomes an owned string at the boundary.
+fn text_of(value: cstr) -> str {
+    return value
+}

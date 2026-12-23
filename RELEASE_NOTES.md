@@ -1,3 +1,45 @@
+# EXCODE v1.3.0 — Android
+
+The Exelyn Shell now runs in the engine. The terminal panel is a real pty served
+by the Lyn core, not a local simulation.
+
+## Package
+- `excode-1.3.0-arm64-v8a.apk`, signed with the Exelyn Research release key
+- Application id `com.exelyn.excode`, minimum Android 8.0 (API 26), target API 35
+- versionCode 6
+
+## Terminal
+- `pty.lyn` opens the master, forks the shell into a new session with the
+  terminal as its controlling tty, sets the window size, sets the workspace as
+  the working directory and passes only allowlisted environment entries.
+- Shell preference follows the userspace path: `ash`, then `mksh`, `dash`, `sh`,
+  then the system shell.
+- The engine loop polls the channel and the pty together, so output reaches the
+  panel while the engine is idle, with no thread per session.
+- `pty.data` carries text with escape sequences, carriage returns and control
+  bytes removed, because the panel renders lines; `pty.exit` carries the status,
+  decoded from `WIFEXITED`/`WIFSIGNALED`.
+- Methods added: `shell.start`, `shell.write`, `shell.resize`, `shell.stop`.
+  A second `shell.start` on a live session is refused with `session_exists`.
+- The panel sizes the pty from its own measured width and height, so rotation
+  and full-screen layout change the window the shell sees.
+- Ctrl, Escape and the arrow keys now reach the shell as control bytes and
+  cursor sequences; on a pane without an engine they keep the local fallback.
+
+## Verification
+- Engine: 7 modules verify with 0 errors, 20 unit tests pass (6 of them for the
+  terminal text filter), 22 channel smoke checks pass, including a live shell
+  session that echoes a marker, resizes, stops and reports its exit.
+- App: the terminal session is covered by the smoke run, not by a JVM test,
+  because the contract is the socket; the unit suite still gates the package.
+
+## Note
+- Editor, agent, models and distro panels remain Kotlin surfaces; the engine now
+  owns the channel, the workspace, the confinement, the redaction and the
+  terminal.
+
+---
+
 # EXCODE v1.2.0 — Android
 
 The core engine ships inside the package. It is compiled from the Lyn sources

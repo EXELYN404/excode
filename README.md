@@ -200,7 +200,9 @@ excode/
 │   └── app/build.gradle.kts
 ├── core/lyn/                       Lyn core engine
 │   ├── src/main.lyn                process entry point
-│   ├── src/ipc.lyn                 channel, handshake, dispatch
+│   ├── src/ipc.lyn                 channel, handshake, dispatch, event loop
+│   ├── src/pty.lyn                 terminal session, window size, visible text
+│   ├── src/ffi.lyn                 kernel entry points used by the engine
 │   ├── src/sandbox.lyn             path confinement, symlink and control-byte refusal
 │   ├── src/secrets.lyn             credential redaction
 │   ├── src/support.lyn             support channel descriptor
@@ -217,8 +219,8 @@ excode/
 The signed package is published on the [releases page](https://github.com/EXELYN404/excode/releases):
 
 ```bash
-curl -LO https://github.com/EXELYN404/excode/releases/download/v1.2.0-android/excode-1.2.0-arm64-v8a.apk
-adb install -r excode-1.2.0-arm64-v8a.apk
+curl -LO https://github.com/EXELYN404/excode/releases/download/v1.3.0-android/excode-1.3.0-arm64-v8a.apk
+adb install -r excode-1.3.0-arm64-v8a.apk
 ```
 
 ## Build
@@ -235,7 +237,7 @@ A tag that ends in `-android` builds the package, attaches it to that release
 and leaves the desktop workflow untouched:
 
 ```bash
-git tag v1.2.0-android && git push origin v1.2.0-android
+git tag v1.3.0-android && git push origin v1.3.0-android
 ```
 
 Before publishing, the workflow inspects the package: development sources

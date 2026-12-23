@@ -1,0 +1,32 @@
+import ffi
+import pty
+
+fn esc() -> str {
+    return text_of(xc_one_byte(27))
+}
+
+test "plain text is untouched" {
+    assert_eq(visible("lyn build core/lyn"), "lyn build core/lyn")
+}
+
+test "colour sequences are removed" {
+    let painted = esc() + "[31merror" + esc() + "[0m: two"
+    assert_eq(visible(painted), "error: two")
+}
+
+test "cursor movement is removed" {
+    let moved = esc() + "[2K" + esc() + "[1Grewritten"
+    assert_eq(visible(moved), "rewritten")
+}
+
+test "carriage returns collapse" {
+    assert_eq(visible("one\rtwo\nthree"), "onetwo\nthree")
+}
+
+test "tabs and newlines survive" {
+    assert_eq(visible("a\tb\nc"), "a\tb\nc")
+}
+
+test "an unterminated escape is dropped to the end" {
+    assert_eq(visible("tail" + esc() + "[3"), "tail")
+}

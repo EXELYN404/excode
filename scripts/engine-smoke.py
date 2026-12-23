@@ -73,6 +73,21 @@ def start(binary, run_dir, workspace, home):
     raise SystemExit("engine did not publish its channel in time")
 
 
+def collect(chan, wanted, timeout):
+    """Reads frames until one satisfies `wanted`; None on timeout or close."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            frame = chan.recv()
+        except OSError:
+            return None
+        if frame is None:
+            return None
+        if wanted(frame):
+            return frame
+    return None
+
+
 def check(name, condition, detail=""):
     if condition:
         print(f"  ok   {name}")
@@ -171,7 +186,42 @@ def main():
             secret and secret.get("ok") is False,
             secret,
         )
-        unknown = chan.call(10, "core.nope")
+        early = chan.call(10, "shell.write", text="x")
+        failures += check(
+            "terminal input before start is refused",
+            early and early.get("error") == "no_session",
+            early,
+        )
+
+        started = chan.call(11, "shell.start", rows=30, cols=100)
+        failures += check(
+            "terminal starts",
+            started and started.get("ok") is True and started.get("pid", 0) > 0,
+            started,
+        )
+
+        chan.call(12, "shell.write", text="echo excode-pty-ok\r")
+        echoed = collect(
+            chan,
+            lambda f: f.get("event") == "pty.data"
+            and "excode-pty-ok" in (f.get("data") or {}).get("text", ""),
+            10.0,
+        )
+        failures += check("terminal returns shell output", echoed is not None, echoed)
+
+        resized = chan.call(13, "shell.resize", rows=40, cols=120)
+        failures += check("terminal resizes", resized and resized.get("ok") is True, resized)
+
+        stopped = chan.call(14, "shell.stop")
+        failures += check("terminal stops", stopped and stopped.get("ok") is True, stopped)
+        exited = collect(chan, lambda f: f.get("event") == "pty.exit", 10.0)
+        failures += check(
+            "terminal reports its exit",
+            exited is not None and isinstance((exited.get("data") or {}).get("code"), int),
+            exited,
+        )
+
+        unknown = chan.call(15, "core.nope")
         failures += check(
             "unknown method is reported",
             unknown and unknown.get("error") == "unknown_method",
