@@ -348,9 +348,32 @@ The shell endpoints execute commands inside the workspace, so bind the server to
 localhost or a private network. It is a development surface, not a public
 service.
 
+## Security
+
+The editor, the terminal and every agent run inside the storage of one
+application, so the boundaries are enforced in code and described explicitly.
+
+- Workspace confinement: absolute paths, `..` segments and symbolic links are
+  refused; `.git/hooks`, `.git/config` and the engine runtime are not writable
+  through the file API.
+- Terminal confinement: a fixed shell list, a workspace working directory and a
+  cleared, deterministic environment.
+- Channel authentication: an owner-only socket, a peer-uid check and a per-run
+  capability token, with a request rate limit.
+- Agent mediation: no filesystem or terminal capability is delegated to an
+  agent, patches are reviewed before they apply, and patch targets are confined.
+- Turn budgets: bounded wall clock, events, bytes and tool calls, with no
+  automatic retry.
+- Credentials: Keystore-enveloped at rest, transport-policy gated in flight, and
+  scrubbed from every string that leaves the engine.
+
+[`docs/security-model.md`](./docs/security-model.md) maps each threat to the code
+that handles it. [`SECURITY.md`](./SECURITY.md) describes reporting.
+
 ## Documentation
 
 - [`docs/lyn-language.md`](./docs/lyn-language.md) — Lyn language reference
+- [`docs/security-model.md`](./docs/security-model.md) — threat model and controls
 - [`AGENTS.md`](./AGENTS.md) — repository rules
 - [`RELEASE_NOTES.md`](./RELEASE_NOTES.md) — release history
 
