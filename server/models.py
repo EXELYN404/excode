@@ -12,11 +12,14 @@ behind it.
 """
 
 import hashlib
+import http.client
+import http.server
 import json
 import os
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import threading
 import time
@@ -28,11 +31,34 @@ from pathlib import Path
 STATE_DIR = Path(os.environ.get("EXCODE_HOME", Path.home() / ".excode"))
 MODELS_DIR = STATE_DIR / "models"
 RUNTIME_LOG = MODELS_DIR / "runtime.log"
+TLS_DIR = MODELS_DIR / "tls"
 
 CONTEXT = 8192
 CHUNK = 262144
 
 CATALOG = [
+    {
+        "id": "qwen2.5-0.5b",
+        "name": "Qwen2.5 0.5B Instruct",
+        "vendor": "Qwen",
+        "params": "0.5B",
+        "context": 32768,
+        "license": "Apache-2.0",
+        "note": "Quickest replies. Short edits, explanations and shell commands.",
+        "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+        "variants": {
+            "Q4_K_M": {
+                "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+                "size": 491400032,
+                "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+            },
+            "Q8_0": {
+                "file": "qwen2.5-0.5b-instruct-q8_0.gguf",
+                "size": 675710816,
+                "sha256": "ca59ca7f13d0e15a8cfa77bd17e65d24f6844b554a7b6c12e07a5f89ff76844e",
+            },
+        },
+    },
     {
         "id": "qwen3-0.6b",
         "name": "Qwen3 0.6B",
@@ -77,13 +103,58 @@ CATALOG = [
             },
         },
     },
+    {
+        "id": "qwen2.5-1.5b",
+        "name": "Qwen2.5 1.5B Instruct",
+        "vendor": "Qwen",
+        "params": "1.5B",
+        "context": 32768,
+        "license": "Apache-2.0",
+        "note": "Balanced reasoning across a few files at a time.",
+        "repo": "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+        "variants": {
+            "Q4_K_M": {
+                "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+                "size": 1117320736,
+                "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+            },
+            "Q8_0": {
+                "file": "qwen2.5-1.5b-instruct-q8_0.gguf",
+                "size": 1894532128,
+                "sha256": "d7efb072e7724d25048a4fda0a3e10b04bdef5d06b1403a1c93bd9f1240a63c8",
+            },
+        },
+    },
+    {
+        "id": "qwen3-1.7b",
+        "name": "Qwen3 1.7B",
+        "vendor": "Qwen",
+        "params": "1.7B",
+        "context": 32768,
+        "license": "Apache-2.0",
+        "note": "Multi-step edits with a visible reasoning pass.",
+        "repo": "unsloth/Qwen3-1.7B-GGUF",
+        "variants": {
+            "Q4_K_M": {
+                "file": "Qwen3-1.7B-Q4_K_M.gguf",
+                "size": 1107409472,
+                "sha256": "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
+            },
+            "Q8_0": {
+                "file": "Qwen3-1.7B-Q8_0.gguf",
+                "size": 1834426944,
+                "sha256": "0becaa825564295d82e9af4d008bca5f8b7f5f73bf1c6a0b58f7c53ef26b47fd",
+            },
+        },
+    },
 ]
 
 DEFAULT_QUANT = "Q4_K_M"
 
 _LOCK = threading.Lock()
 _TRANSFERS: dict[str, dict] = {}
-_RUNTIME: dict = {"proc": None, "pid": 0, "key": "", "base": "", "port": 0, "state": "stopped", "error": ""}
+_RUNTIME: dict = {"proc": None, "pid": 0, "key": "", "base": "", "port": 0, "state": "stopped", "error": "", "secure_port": 0}
+_SHIM: dict = {"server": None, "thread": None}
 _PREVIOUS: dict = {}
 RUNTIME_STATE = MODELS_DIR / "runtime.json"
 PREVIOUS_FILE = MODELS_DIR / "previous-engine.json"
@@ -291,7 +362,14 @@ def remove(model_id: str, quant: str = DEFAULT_QUANT) -> dict:
     return status()
 
 
-def _free_port() -> int:
+def _free_port(preferred: int = 0) -> int:
+    if preferred:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            try:
+                sock.bind(("127.0.0.1", preferred))
+                return preferred
+            except OSError:
+                pass
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
@@ -315,6 +393,13 @@ def _alive(pid: int) -> bool:
         return False
 
 
+def _remembered_port(key: str) -> int:
+    data = _state()
+    if data.get("key") != key:
+        return 0
+    return urlparse(data.get("base", "")).port or 0
+
+
 def _record(pid: int, key: str, base: str) -> None:
     data = _state()
     bases = [item for item in data.get("bases", []) if item != base][-7:] + [base]
@@ -332,6 +417,7 @@ def stop(restore: bool = True) -> dict:
     base = _RUNTIME.get("base")
     proc = _RUNTIME.get("proc")
     pid = _RUNTIME.get("pid") or 0
+    _stop_front()
     if proc and proc.poll() is None:
         proc.terminate()
         try:
@@ -365,6 +451,158 @@ def stop(restore: bool = True) -> dict:
     return status()
 
 
+def _certificate() -> tuple[Path, Path]:
+    """Self-signed loopback certificate for the local TLS front."""
+    cert = TLS_DIR / "cert.pem"
+    key = TLS_DIR / "key.pem"
+    if cert.is_file() and key.is_file():
+        return cert, key
+    openssl = shutil.which("openssl")
+    if not openssl:
+        raise ValueError("openssl is required for the local secure channel")
+    TLS_DIR.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        [
+            openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650",
+            "-keyout", str(key), "-out", str(cert),
+            "-subj", "/CN=127.0.0.1",
+            "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost",
+            "-addext", "basicConstraints=critical,CA:TRUE",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if result.returncode != 0 or not cert.is_file():
+        raise ValueError("could not create the local secure channel certificate")
+    return cert, key
+
+
+class _SecureFront(http.server.BaseHTTPRequestHandler):
+    """Terminates TLS in front of the loopback runtime.
+
+    Agent engines ship an OpenAI client that speaks TLS only; the runtime speaks
+    plain HTTP on loopback, so this front gives the engine a local HTTPS base
+    without exposing the runtime or its port outside the machine.
+    """
+
+    protocol_version = "HTTP/1.1"
+    server_version = "ExcodeRuntimeFront"
+
+    def log_message(self, *args) -> None:  # keep the console clean
+        return
+
+    def _relay(self, method: str) -> None:
+        upstream = _RUNTIME.get("base") or ""
+        if not upstream:
+            self.send_error(503, "runtime offline")
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else None
+        parsed = urlparse(upstream)
+        headers = {
+            key: value
+            for key, value in self.headers.items()
+            if key.lower() not in ("host", "connection", "content-length", "accept-encoding")
+        }
+        conn = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=900)
+        try:
+            conn.request(method, self.path, body=body, headers=headers)
+            reply = conn.getresponse()
+        except OSError as exc:
+            self.send_error(502, str(exc))
+            return
+        content_type = reply.getheader("Content-Type") or ""
+        if reply.status >= 400 and "html" in content_type.lower():
+            # The runtime answers errors with an HTML page; agents parse JSON.
+            reply.read()
+            payload = json.dumps({
+                "error": {"message": f"local runtime rejected the request (HTTP {reply.status})", "type": "runtime_error"}
+            }).encode()
+            self.send_response(reply.status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            self.wfile.write(payload)
+            conn.close()
+            return
+        self.send_response(reply.status)
+        for key, value in reply.getheaders():
+            if key.lower() in ("transfer-encoding", "connection", "content-length", "keep-alive"):
+                continue
+            self.send_header(key, value)
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        try:
+            while True:
+                chunk = reply.read1(65536)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            conn.close()
+
+    def do_GET(self) -> None:
+        self._relay("GET")
+
+    def do_POST(self) -> None:
+        self._relay("POST")
+
+
+def _start_front() -> int:
+    _stop_front()
+    cert, key = _certificate()
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _SecureFront)
+    server.daemon_threads = True
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.2}, daemon=True)
+    thread.start()
+    _SHIM.update({"server": server, "thread": thread})
+    return server.server_address[1]
+
+
+def _stop_front() -> None:
+    server = _SHIM.get("server")
+    if server:
+        try:
+            server.shutdown()
+        except OSError:
+            pass
+        server.server_close()
+    _SHIM.update({"server": None, "thread": None})
+    _RUNTIME["secure_port"] = 0
+
+
+def secure_endpoint() -> tuple[str, str] | None:
+    """Local HTTPS base and trust anchor for engines that only speak TLS."""
+    port = _RUNTIME.get("secure_port") or 0
+    if not port or _RUNTIME.get("state") != "ready":
+        return None
+    cert, _ = _certificate()
+    return f"https://127.0.0.1:{port}/v1", str(cert)
+
+
+def local_env() -> dict:
+    """Agent budgets that keep a turn inside the runtime's context window."""
+    if not secure_endpoint():
+        return {}
+    return {
+        "EXELYN_NATIVE_CONTEXT_CHARS": "12000",
+        "EXELYN_NATIVE_MAX_TOKENS": "1024",
+        "EXELYN_JSON_MAX_TOKENS": "768",
+        "EXELYN_CONDENSER_LLM": "0",
+        "EXELYN_CONDENSE_MIN_CHARS": "6000",
+    }
+
+
 def start(model_id: str, quant: str = DEFAULT_QUANT, wait: float = 90.0) -> dict:
     item, chosen = variant(model_id, quant)
     if not item:
@@ -380,7 +618,7 @@ def start(model_id: str, quant: str = DEFAULT_QUANT, wait: float = 90.0) -> dict
     binary = runtime_binary()
     if not binary:
         raise ValueError("local runtime is missing from this build")
-    port = _free_port()
+    port = _free_port(_remembered_port(key))
     base = f"http://127.0.0.1:{port}"
     threads = max(1, (os.cpu_count() or 2) - 1)
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
@@ -412,6 +650,11 @@ def start(model_id: str, quant: str = DEFAULT_QUANT, wait: float = 90.0) -> dict
             raise ValueError(_RUNTIME["error"])
         if _healthy(base):
             _RUNTIME["state"] = "ready"
+            try:
+                _RUNTIME["secure_port"] = _start_front()
+            except (OSError, ValueError) as exc:
+                _RUNTIME["secure_port"] = 0
+                _RUNTIME["error"] = str(exc)
             return runtime_info()
         time.sleep(0.4)
     stop()
@@ -526,6 +769,10 @@ def recover() -> None:
                 "error": "",
             }
         )
+        try:
+            _RUNTIME["secure_port"] = _start_front()
+        except (OSError, ValueError):
+            _RUNTIME["secure_port"] = 0
     elif pid or base:
         _clear_record(base)
 
@@ -535,6 +782,28 @@ def recover() -> None:
     if settings["base"] and _loopback(settings["base"]) and not _usable(settings["base"]):
         engine.save(_previous() or _fallback())
         PREVIOUS_FILE.unlink(missing_ok=True)
+
+
+def revive() -> dict | None:
+    """Reload the local runtime when the engine still points at one that stopped.
+
+    Returns the runtime info when a restart happened, otherwise None.
+    """
+    import engine
+
+    base = (engine.current().get("base") or "").rstrip("/")
+    if not base or not _loopback(base) or _healthy(base):
+        return None
+    model_id = (engine.current().get("model") or "").strip()
+    item, _ = variant(model_id, DEFAULT_QUANT)
+    if not item:
+        return None
+    installed = [q for q in item["variants"] if model_path(item["id"], q).is_file()]
+    if not installed:
+        raise RuntimeError("That local model is no longer installed. Install it again in the model picker.")
+    info = start(item["id"], installed[0])
+    engine.save({"provider": "custom", "base": info["base"], "model": item["id"], "apiKey": ""})
+    return info
 
 
 def shutdown() -> None:

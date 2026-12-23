@@ -1942,7 +1942,10 @@ async function askTurn(text, files) {
       body: JSON.stringify({ messages }),
       signal: askAbort.signal,
     });
-    if (!res.ok || !res.body) throw new Error(`ask failed (${res.status})`);
+    if (!res.ok || !res.body) {
+      const detail = await res.json().catch(() => ({}));
+      throw new Error(explainAgentError(detail.error || `ask failed (${res.status})`));
+    }
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -2007,12 +2010,15 @@ async function sendMessage() {
   const brief = window.ExcodeGit ? window.ExcodeGit.brief() : "";
   const turn = brief ? `${brief}\n\n---\n\n${text}` : text;
 
-  if (agentKind() === "acp" && window.ExcodeAcp && window.ExcodeAcp.isActive()) {
-    window.ExcodeAcp.send(turn, files);
-    return;
+  const cfg = agentConfig();
+  if (window.ExcodeAcp && (agentKind() === "acp" || !cfg)) {
+    if (!window.ExcodeAcp.isActive() && window.ExcodeAcp.ensure) await window.ExcodeAcp.ensure();
+    if (window.ExcodeAcp.isActive()) {
+      window.ExcodeAcp.send(turn, files);
+      return;
+    }
   }
 
-  const cfg = agentConfig();
   if (!cfg) {
     noticeTurn("No agent configured. Add a provider or a CLI binary, then send the turn again.");
     return;
@@ -2200,8 +2206,14 @@ if (modelSheet) {
 
 function openAgentModels() {
   const acp = window.ExcodeAcp;
+  const local = window.ExcodeLocalModels?.active?.() || null;
   if (!acp || !acp.isActive()) {
-    toast("Connect an agent first", true);
+    if (!local) {
+      toast("Connect an agent first", true);
+      return;
+    }
+    openModelSheet([], "On-device models run without an agent. Connect an agent to reach hosted providers.");
+    window.ExcodeLocalModels?.refresh?.();
     return;
   }
   openModelSheet(acp.models(), acp.bundled?.()
@@ -2214,10 +2226,16 @@ function paintComposerModel() {
   if (!chip) return;
   const acp = window.ExcodeAcp;
   const model = acp && acp.isActive() ? acp.model() : "";
-  chip.hidden = !model;
-  if (!model) return;
-  chip.textContent = model.replace(/:latest$/, "");
-  chip.title = `Model: ${model}`;
+  const local = !model ? window.ExcodeLocalModels?.active?.() : null;
+  chip.hidden = !model && !local;
+  if (model) {
+    chip.textContent = model.replace(/:latest$/, "");
+    chip.title = `Model: ${model}`;
+    return;
+  }
+  if (!local) return;
+  chip.textContent = `~${local.id}`;
+  chip.title = `Local model: ${local.id}${local.quant ? ` (${local.quant})` : ""}`;
 }
 
 $("#run-model-btn")?.addEventListener("click", openAgentModels);

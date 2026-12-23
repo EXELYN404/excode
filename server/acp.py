@@ -28,6 +28,7 @@ import zipfile
 from pathlib import Path
 
 import engine
+import models
 
 REGISTRY_URL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
 STATE_DIR = Path(os.environ.get("EXCODE_HOME", Path.home() / ".excode"))
@@ -598,6 +599,11 @@ class Session:
         })
         if self.agent.get("bundled"):
             env.update(engine.env())
+            secure = models.secure_endpoint()
+            if secure and env.get("AI_PROVIDER") == "custom":
+                env["EXELYN_CUSTOM_BASE_URL"] = secure[0]
+                env["NODE_EXTRA_CA_CERTS"] = secure[1]
+                env.update(models.local_env())
         env.update({str(k): str(v) for k, v in (self.agent.get("env") or {}).items()})
         self.emit({"type": "status", "state": "starting", "detail": f"{cmd} {' '.join(args)}".strip()})
         self.proc = subprocess.Popen(

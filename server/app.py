@@ -714,6 +714,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not session or not session.session_id:
                     self.send_json({"error": "no agent session"}, 400)
                     return
+                if not self.revive_local():
+                    return
+                session = acp.MANAGER.active()
+                if not session or not session.session_id:
+                    self.send_json({"error": "no agent session"}, 400)
+                    return
                 since = int(payload.get("since") or 0)
                 attachments = []
                 for item in payload.get("attachments") or []:
@@ -931,9 +937,33 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
 
+    def revive_local(self) -> bool:
+        """Reload a stopped local model and hand the new base to a live agent session."""
+        try:
+            info = local_models.revive()
+        except (RuntimeError, ValueError) as exc:
+            self.send_json({"error": str(exc)}, 409)
+            return False
+        if not info:
+            return True
+        live = acp.MANAGER.active()
+        if live and live.agent.get("bundled"):
+            agent_id = live.agent.get("id") or "exelyn"
+            acp.MANAGER.disconnect()
+            try:
+                acp.MANAGER.connect(agent_id, WORKSPACE)
+            except (ValueError, RuntimeError):
+                pass
+        return True
+
     def stream_ask(self, payload: dict) -> None:
         """Answer one question with the configured model, without tools."""
         messages = payload.get("messages") or []
+        try:
+            local_models.revive()
+        except (RuntimeError, ValueError) as exc:
+            self.send_json({"error": str(exc)}, 409)
+            return
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")

@@ -543,6 +543,7 @@
     if (agent.bundled) syncEngineModels().then(() => window.Excode?.paintGreeting?.());
     announce(session);
     window.Excode?.paintAttachState?.();
+    window.Excode?.paintComposerModel?.();
   }
 
   /* Bundled marks are full-colour artwork; catalog marks are monochrome SVG
@@ -1219,8 +1220,43 @@
     }
   }
 
+  async function ensure() {
+    if (state.active) return true;
+    try {
+      const snapshot = await get(API.state);
+      state.seq = snapshot.seq || state.seq;
+      if (snapshot.active) {
+        const engine = (state.agents || []).find((item) => item.bundled && item.id === snapshot.agentId);
+        state.active = {
+          id: snapshot.agentId || "agent",
+          name: snapshot.agent || "Agent",
+          icon: engine ? ENGINE_MARK : "",
+          bundled: Boolean(engine),
+        };
+        const modelOption = (snapshot.configOptions || []).find((option) => option.id === "model");
+        state.models = (modelOption && modelOption.options) || [];
+        state.model = (modelOption && modelOption.currentValue) || "";
+        localStorage.setItem("excode-agent-kind", "acp");
+        paintStatus();
+        paintModelPicker();
+        window.Excode?.paintAgentRow?.();
+        window.Excode?.paintGreeting?.();
+        return true;
+      }
+      const bundled = (state.agents || []).find((item) => item.bundled);
+      if (!bundled) return false;
+      const session = await post(API.connect, { id: bundled.id });
+      if (session.error) return false;
+      adopt(bundled, session);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   window.ExcodeAcp = {
     boot,
+    ensure,
     capabilities: () => state.promptCaps,
     send,
     disconnect,

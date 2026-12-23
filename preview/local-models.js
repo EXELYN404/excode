@@ -268,12 +268,20 @@
       state.data = await res.json();
       render();
       schedule();
+      window.Excode?.paintComposerModel?.();
     } catch {
       /* Keep the last snapshot on screen; the next open retries. */
     }
   }
 
-  window.ExcodeLocalModels = { load, refresh: load, render };
+  function active() {
+    const runtime = state.data?.runtime || {};
+    if (runtime.state !== "ready" || !runtime.key) return null;
+    const [id, quant] = String(runtime.key).split(":");
+    return { id, quant: quant || "" };
+  }
+
+  window.ExcodeLocalModels = { load, refresh: load, render, active };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", load);
   else load();
