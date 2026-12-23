@@ -1,0 +1,95 @@
+name: Render launch film
+
+on:
+  workflow_dispatch:
+    inputs:
+      crf:
+        description: x264 CRF (lower is higher quality)
+        required: false
+        default: "16"
+      preset:
+        description: x264 preset
+        required: false
+        default: "medium"
+      release_tag:
+        description: Attach the film to an existing release tag (optional)
+        required: false
+        default: ""
+  push:
+    branches:
+      - main
+    paths:
+      - "promo-video/**"
+      - ".github/workflows/render-promo.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: render-promo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    name: 1080x1440 · 60 fps · 60 s
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+
+      - name: Install renderer
+        working-directory: promo-video
+        run: npm install --no-audit --no-fund
+
+      - name: Install Chromium
+        working-directory: promo-video
+        run: npx playwright install --with-deps chromium
+
+      - name: Render film
+        working-directory: promo-video
+        env:
+          CRF: ${{ inputs.crf || '16' }}
+          PRESET: ${{ inputs.preset || 'medium' }}
+        run: node tools/render.mjs --out dist/excode-launch-film.mp4 --crf "$CRF" --preset "$PRESET"
+
+      - name: Verify output
+        working-directory: promo-video
+        run: |
+          ffprobe -v error \
+            -show_entries stream=codec_name,width,height,r_frame_rate,pix_fmt,sample_rate,channels \
+            -show_entries format=duration,size \
+            -of default=noprint_wrappers=1 dist/excode-launch-film.mp4 | tee ffprobe.txt
+          {
+            echo "### Launch film rendered"
+            echo '```'
+            cat ffprobe.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: excode-launch-film
+          path: promo-video/dist/excode-launch-film.mp4
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Attach to release
+        if: inputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          files: promo-video/dist/excode-launch-film.mp4
+          fail_on_unmatched_files: true

@@ -11,6 +11,8 @@
 [![Platform](https://img.shields.io/badge/platform-Android%208%2B-3ddc84?style=flat-square)](./android)
 [![UI](https://img.shields.io/badge/ui-Jetpack%20Compose-4285f4?style=flat-square)](./android/app/src/main/java/com/exelyn/excode/ui)
 [![Engine](https://img.shields.io/badge/engine-ACP%20stdio-8957e5?style=flat-square)](./core/lyn/src/agent.lyn)
+[![Agents](https://img.shields.io/badge/agents-46-b675f1?style=flat-square)](./preview)
+[![Providers](https://img.shields.io/badge/providers-14-62a6ff?style=flat-square)](./preview/screens.js)
 [![CI](https://img.shields.io/badge/ci-GitHub%20Actions-2088ff?style=flat-square)](./.github/workflows/android.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-6e7681?style=flat-square)](./LICENSE)
 

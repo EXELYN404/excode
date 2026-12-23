@@ -1,0 +1,14 @@
+{
+  "name": "excode-launch-film",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Deterministic renderer for the EXCODE launch film (1080x1440, 60 fps, 60 s).",
+  "scripts": {
+    "render": "node tools/render.mjs --out dist/excode-launch-film.mp4",
+    "preview": "python3 serve.py"
+  },
+  "devDependencies": {
+    "playwright": "1.49.1"
+  }
+}

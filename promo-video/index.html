@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EXCODE — Launch Film · Interactive Preview</title>
+<link rel="stylesheet" href="css/player.css">
+<link rel="stylesheet" href="css/scene.css">
+</head>
+<body>
+
+<div class="player" id="player">
+
+  <header class="player__top">
+    <div class="player__ident">
+      <img src="assets/exelyn/exelyn-logo.png" alt="" class="player__mark">
+      <div>
+        <div class="player__eyebrow">EXELYN RESEARCH</div>
+        <h1 class="player__title">EXCODE <span>Launch Film</span></h1>
+      </div>
+    </div>
+
+    <div class="player__specs">
+      <span class="pill">1080 × 1440</span>
+      <span class="pill">3:4</span>
+      <span class="pill">60 fps</span>
+      <span class="pill">60.0 s</span>
+      <span class="pill pill--live"><i></i>60 fps preview</span>
+      <button class="pill pill--btn" id="btnFull" type="button">Fullscreen</button>
+    </div>
+  </header>
+
+  <main class="player__main">
+
+    <section class="player__viewport" id="viewWrap">
+      <div class="stage-frame">
+        <div class="promo-stage" id="stage">
+
+          <div class="world" id="world">
+
+            <div class="world__grid"></div>
+            <div class="world__glow world__glow--origin"></div>
+            <div class="world__glow world__glow--device"></div>
+            <div class="world__glow world__glow--lyn"></div>
+            <div class="world__glow world__glow--shell"></div>
+
+            <svg class="circuit" id="circuit" viewBox="0 0 3200 3600" fill="none" aria-hidden="true">
+              <defs>
+                <filter id="circuitBlur" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="7"/>
+                </filter>
+                <linearGradient id="gradOrigin" x1="1160" y1="1030" x2="1330" y2="1360" gradientUnits="userSpaceOnUse">
+                  <stop offset="0" stop-color="#14cbb7"/>
+                  <stop offset="0.55" stop-color="#62a6ff"/>
+                  <stop offset="1" stop-color="#b675f1"/>
+                </linearGradient>
+                <linearGradient id="gradLyn" x1="1920" y1="1560" x2="2144" y2="1270" gradientUnits="userSpaceOnUse">
+                  <stop offset="0" stop-color="#62a6ff"/>
+                  <stop offset="1" stop-color="#b675f1"/>
+                </linearGradient>
+                <linearGradient id="gradShell" x1="1920" y1="2200" x2="2144" y2="2410" gradientUnits="userSpaceOnUse">
+                  <stop offset="0" stop-color="#ffa221"/>
+                  <stop offset="1" stop-color="#2ee3ca"/>
+                </linearGradient>
+              </defs>
+
+              <path id="pOriginGlow" class="circuit__glow" stroke="url(#gradOrigin)"
+                    d="M1160,1030 C1160,1168 1214,1288 1330,1330"/>
+              <path id="pOrigin" class="circuit__trace" stroke="url(#gradOrigin)"
+                    d="M1160,1030 C1160,1168 1214,1288 1330,1330"/>
+
+              <path id="pLynGlow" class="circuit__glow" stroke="url(#gradLyn)"
+                    d="M1920,1560 C2046,1452 2108,1372 2144,1270"/>
+              <path id="pLyn" class="circuit__trace" stroke="url(#gradLyn)"
+                    d="M1920,1560 C2046,1452 2108,1372 2144,1270"/>
+
+              <path id="pShellGlow" class="circuit__glow" stroke="url(#gradShell)"
+                    d="M1920,2200 C2048,2292 2104,2350 2144,2410"/>
+              <path id="pShell" class="circuit__trace" stroke="url(#gradShell)"
+                    d="M1920,2200 C2048,2292 2104,2350 2144,2410"/>
+
+              <g id="pulses"></g>
+            </svg>
+
+            <div class="dot dot--cyan" id="dotOrigin" style="left:1160px; top:1030px"></div>
+            <div class="dot dot--blue" id="dotDevice" style="left:1330px; top:1330px"></div>
+            <div class="dot dot--purple" id="dotLynEnd" style="left:2144px; top:1270px"></div>
+            <div class="dot dot--blue" id="dotLynStart" style="left:1920px; top:1560px"></div>
+            <div class="dot dot--orange" id="dotShellStart" style="left:1920px; top:2200px"></div>
+            <div class="dot dot--teal" id="dotShellEnd" style="left:2144px; top:2410px"></div>
+
+            <!-- ── origin ─────────────────────────────────────────── -->
+            <section class="node origin" id="nodeOrigin">
+              <div class="origin__eyebrow">Origin · 01</div>
+              <div class="origin__tile">
+                <img src="assets/exelyn/exelyn-logo.png" alt="Exelyn Research">
+                <div class="origin__shimmer" id="shimmer"></div>
+              </div>
+              <div class="origin__mask">
+                <div class="origin__name" id="originName"><em>EXELYN RESEARCH</em></div>
+              </div>
+              <div class="origin__sub" id="originSub">Systems Engineering &amp; Architecture</div>
+            </section>
+
+            <!-- ── excode device ──────────────────────────────────── -->
+            <section class="node device-node" id="nodeDevice">
+              <div class="spec-badge" id="specBadge">
+                NATIVE ARM64 <b>•</b> <strong>46</strong> AGENTS <b>•</b> <strong>14</strong> PROVIDERS
+              </div>
+
+              <div class="device">
+                <div class="device__bar">
+                  <div class="device__brand">
+                    <img src="assets/excode/app-icon.png" alt="">
+                    <span>Excode</span>
+                  </div>
+                  <div class="device__chip"><i></i>userspace ready</div>
+                  <div class="device__support">♡ Support</div>
+                </div>
+
+                <div class="device__screen" id="screenStack">
+
+                  <!-- welcome -->
+                  <div class="screen welcome" data-screen="welcome">
+                    <div class="welcome__orbit welcome__orbit--top"></div>
+                    <div class="welcome__orbit welcome__orbit--bottom"></div>
+                    <img class="welcome__logo" src="assets/excode/wordmark-dark.png" alt="Excode">
+                    <h1 class="welcome__title">Welcome to ExCode!</h1>
+                    <p class="welcome__sub">A native workspace for writing, running and shipping code.<br>Let's get you set up.</p>
+
+                    <div class="welcome__stack">
+                      <article class="wcard wcard--shell" data-card="0">
+                        <div class="wcard__head">
+                          <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+                          Exelyn Shell
+                        </div>
+                        <div class="wcard__body">
+                          <div class="wline"><span class="wpath">/exelyn/home/project</span></div>
+                          <div class="wline"><span class="wprompt">$</span> <span class="wcmd">lyn build</span></div>
+                          <div class="wline is-dim">  core  pty  buffer  <span class="wok">ok</span></div>
+                          <div class="wline"><span class="wprompt">$</span> <span class="wcmd">lyn run main.lyn</span></div>
+                          <div class="wline is-dim">  excode-core 0.1.0</div>
+                          <div class="wline is-dim">  listening · core.sock</div>
+                          <div class="wline"><span class="wprompt">$</span> <span class="wcaret"></span></div>
+                        </div>
+                      </article>
+
+                      <article class="wcard wcard--workspace" data-card="1">
+                        <div class="wcard__head">
+                          <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+                          Workspace
+                        </div>
+                        <div class="wcard__body">
+                          <div class="wrow"><img src="assets/icons/folder-open.svg" alt=""><span>core</span><i>/lyn/src</i></div>
+                          <div class="wrow is-file"><img src="assets/icons/lyn.svg" alt=""><span>main.lyn</span></div>
+                          <div class="wrow is-file"><img src="assets/icons/lyn.svg" alt=""><span>pty.lyn</span></div>
+                          <div class="wrow is-file"><img src="assets/icons/lyn.svg" alt=""><span>agent.lyn</span></div>
+                        </div>
+                        <div class="wcard__body">
+                          <div><span class="tk-kw">pub</span> <span class="tk-kw">fn</span> <span class="tk-fn">main</span>() -&gt; <span class="tk-ty">i32</span> {</div>
+                          <div>  <span class="tk-kw">let</span> s = ipc::<span class="tk-fn">endpoint</span>()</div>
+                          <div>  <span class="tk-kw">let</span> l = ipc::<span class="tk-fn">listen</span>(&amp;s)</div>
+                          <div>  <span class="tk-kw">loop</span> { ipc::<span class="tk-fn">serve</span>(l) }</div>
+                        </div>
+                      </article>
+
+                      <article class="wcard wcard--agent" data-card="2">
+                        <div class="wcard__head">
+                          <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                          Custom Agent
+                        </div>
+                        <div class="wcard__body">
+                          <div class="wlabel">You</div>
+                          <div class="wtext">Add a bounded read loop</div>
+                          <div class="wlabel">Agent</div>
+                          <div class="wtext">Patching the reader:</div>
+                          <div class="wdiff">
+                            <div class="wdiff__head">pty.lyn</div>
+                            <div class="wline is-del">- <span class="tk-kw">let</span> n = io::<span class="tk-fn">read</span>(buf)</div>
+                            <div class="wline is-add">+ <span class="tk-kw">let</span> n = io::<span class="tk-fn">read</span>(buf, <span class="tk-const">N</span>)</div>
+                            <div class="wline is-add">+ <span class="tk-fn">emit</span>(buf.<span class="tk-fn">slice</span>(<span class="tk-num">0</span>, n))</div>
+                          </div>
+                        </div>
+                      </article>
+                    </div>
+
+                    <div class="welcome__foot">
+                      <span class="welcome__check"><i></i>Don't show this again</span>
+                      <div class="welcome__acts">
+                        <button type="button" class="btn-skip">Skip</button>
+                        <button type="button" class="btn-start" id="ctaStart">
+                          <span>Get Started</span>
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                          <span class="ripple" id="ctaRipple"></span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- agents -->
+                  <div class="screen agents" data-screen="agents" style="opacity:0">
+                    <header class="app-head">
+                      <div>
+                        <div class="app-eyebrow"><i></i>Step 01 · Agent</div>
+                        <h2 class="app-title">Choose Agent Template</h2>
+                        <p class="app-sub">Pick the agent you want to run, then connect it to a provider or an existing CLI session.</p>
+                      </div>
+                      <div class="app-step">01 <span>/ 02</span></div>
+                    </header>
+
+                    <div class="panel" style="margin-top:14px">
+                      <div class="panel__bar">
+                        <div class="panel__id">
+                          <span class="panel__idx">01</span>
+                          <span class="panel__title">AGENT TEMPLATE</span>
+                        </div>
+                        <span class="panel__count"><b id="agentTick">01</b> / 46 TEMPLATES</span>
+                      </div>
+                      <div class="agents__clip">
+                        <div class="agent-grid" id="agentGrid"></div>
+                      </div>
+                      <div class="agents__foot">
+                        <span class="agents__chip">
+                          <img src="assets/providers/opencode.svg" alt="">
+                          OpenCode
+                          <span class="tag">1-click · local CLI</span>
+                        </span>
+                        <span class="agents__chip" style="color:#8a8a8a">
+                          <span class="tag">transport</span> CLI · PTY
+                        </span>
+                        <span class="agents__next">Next</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- providers -->
+                  <div class="screen providers" data-screen="providers" style="opacity:0">
+                    <header class="app-head">
+                      <div>
+                        <div class="app-eyebrow"><i></i>Step 02 · Provider</div>
+                        <h2 class="app-title">Select Provider &amp; API Key</h2>
+                        <p class="app-sub">All providers are listed below. Open one to paste its API key, or keep your local CLI session.</p>
+                      </div>
+                      <div class="app-step">02 <span>/ 02</span></div>
+                    </header>
+
+                    <div class="panel" style="margin-top:14px">
+                      <div class="panel__bar">
+                        <div class="panel__id">
+                          <span class="panel__idx">02</span>
+                          <span class="panel__title">SELECT PROVIDER &amp; API KEY</span>
+                        </div>
+                        <span class="panel__count"><b>14</b> PROVIDERS</span>
+                      </div>
+                      <div class="providers__clip">
+                        <div class="provider-grid" id="providerGrid"></div>
+                      </div>
+                    </div>
+
+                    <div class="agents__foot" style="border:1px solid #252525;border-radius:10px;margin-top:14px;background:#0e0e0e">
+                      <span class="agents__chip">
+                        <img src="assets/providers/anthropic.svg" alt="">
+                        <span class="tag">secure store</span> keys stay local
+                      </span>
+                      <span class="agents__chip" style="margin-left:auto;color:#8a8a8a">
+                        <span class="tag">14</span> providers · no key leaves the device
+                      </span>
+                    </div>
+                  </div>
+
+                  <!-- chat / code -->
+                  <div class="screen chat" data-screen="chat" style="opacity:0">
+                    <div class="chat__head">
+                      <div class="chat__avatar"><img src="assets/providers/opencode.svg" alt=""></div>
+                      <div class="chat__who">
+                        <b>OpenCode</b>
+                        <span>local CLI</span>
+                      </div>
+                      <div class="chat__dots">···</div>
+                    </div>
+
+                    <div class="chat__body">
+                      <div class="chat__empty" id="chatEmpty">
+                        <img src="assets/providers/opencode.svg" alt="" class="chat__empty-logo">
+                        <div class="chat__empty-title">OpenCode ready</div>
+                        <div class="chat__empty-meta">/exelyn/home/project · Lyn core</div>
+                        <div class="chat__chips">
+                          <span>Refactor the PTY bridge</span>
+                          <span>Explain this module</span>
+                          <span>Write a Lyn test</span>
+                        </div>
+                      </div>
+                      <div class="msg-user" id="msgUser" style="opacity:0">
+                        Refactor the PTY bridge into a bounded read loop.
+                        <span class="msg-user__meta">sent · local pty</span>
+                      </div>
+
+                      <div class="steps" id="steps">
+                        <div class="step" id="step0"><span class="step__mark"><span class="step__spin"></span></span><span>Analyzing <b>/exelyn/home/project</b>…</span></div>
+                        <div class="step" id="step1"><span class="step__mark"><span class="step__spin"></span></span><span>Reading <b>core/lyn/src/pty.lyn</b></span></div>
+                        <div class="step" id="step2"><span class="step__mark"><span class="step__spin"></span></span><span>Generating <em>Lyn</em> module…</span></div>
+                      </div>
+
+                      <div class="tool-call" id="toolCard" style="opacity:0">
+                        <span class="tool-call__ico">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/></svg>
+                        </span>
+                        <span class="tool-call__name">read_file</span>
+                        <span class="tool-call__arg">core/lyn/src/pty.lyn</span>
+                        <span class="tool-call__ok">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                        </span>
+                      </div>
+
+                      <div class="code" id="codeBlock" style="opacity:0">
+                        <div class="code__bar">
+                          <img src="assets/icons/lyn.svg" alt="">
+                          <span class="code__file">pty.lyn</span>
+                          <span class="code__lang">Lyn · zero-GC core</span>
+                        </div>
+                        <div class="code__body" id="codeBody"></div>
+                      </div>
+
+                      <div class="diff" id="diffCard">
+                        <div class="diff__bar">
+                          <img src="assets/icons/lyn.svg" alt="" width="12" height="12">
+                          pty.lyn
+                          <span class="diff__stat"><b>+42</b> <i>−8</i> lines</span>
+                        </div>
+                        <div class="diff__line is-del"><span class="diff__sign">−</span><span>let n = fd.read(buf)</span></div>
+                        <div class="diff__line is-del"><span class="diff__sign">−</span><span>if n &gt; 0 { emit(buf) }</span></div>
+                        <div class="diff__line is-add"><span class="diff__sign">+</span><span>let n = fd.read(buf, 0..4096)</span></div>
+                        <div class="diff__line is-add"><span class="diff__sign">+</span><span>if n == 0 { break }</span></div>
+                        <div class="diff__line is-add"><span class="diff__sign">+</span><span>emit(buf.slice(0, n))</span></div>
+                      </div>
+                    </div>
+
+                    <div class="chat__acts">
+                      <button type="button" class="btn-reject">Reject</button>
+                      <button type="button" class="btn-accept" id="btnAccept">
+                        <span id="acceptLabel">Accept</span>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" id="acceptCheck" style="opacity:0"><path d="M20 6 9 17l-5-5"/></svg>
+                        <span class="ripple" id="acceptRipple"></span>
+                      </button>
+                    </div>
+
+                    <div class="chat__compose">
+                      <div class="compose">
+                        <div class="compose__text">Reply to OpenCode<span class="stream-caret" style="height:9px"></span></div>
+                        <div class="compose__send">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="extrakeys">
+                      <span class="ekey">Tab</span><span class="ekey">Ctrl</span><span class="ekey">Esc</span>
+                      <span class="ekey">←</span><span class="ekey">↑</span><span class="ekey">↓</span><span class="ekey">→</span>
+                      <span class="ekey">{</span><span class="ekey">}</span><span class="ekey">(</span><span class="ekey">)</span>
+                      <span class="ekey">|</span><span class="ekey">:</span><span class="ekey">;</span>
+                    </div>
+                  </div>
+
+                </div><!-- /screen stack -->
+
+                <div class="device__status">
+                  <span>main</span><span>Lyn</span><span>Ln 9, Col 30</span><span>UTF-8</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- ── lyn ────────────────────────────────────────────── -->
+            <section class="node lyn" id="nodeLyn">
+              <div class="lyn__head">
+                <div class="lyn__icon"><img src="assets/icons/lyn.svg" alt=".lyn"></div>
+                <div>
+                  <div class="lyn__name"><b>Lyn</b><span class="lyn__ver">v1.3.0</span></div>
+                  <div class="lyn__meta">Core Engine · Language</div>
+                </div>
+              </div>
+
+              <div class="lyn__snippet"><span class="tk-kw">pub</span> <span class="tk-kw">enum</span> <span class="tk-fn">Transport</span> {
+  <span class="tk-const">Acp</span>, <span class="tk-const">Cli</span>, <span class="tk-const">Rest</span>, <span class="tk-const">Socket</span>
+}</div>
+
+              <div class="lyn__specs">
+                <span class="lyn__spec"><i></i>Zero-GC Native Core</span>
+                <span class="lyn__spec"><i></i>Deterministic Runtime</span>
+                <span class="lyn__spec"><i></i>ARM64 Native</span>
+              </div>
+            </section>
+
+            <!-- ── shell ──────────────────────────────────────────── -->
+            <section class="node shell-node" id="nodeShell">
+              <div class="term__bar"><i></i>Exelyn Shell<span class="meta">ash · aarch64</span></div>
+              <div class="term__body" id="termBody">
+                <div class="term__line"><span class="term__path">/exelyn/home/project</span></div>
+                <div class="term__line"><span class="term__prompt">$</span> <span id="termCmd"></span><span class="term__caret" id="termCaret"></span></div>
+                <div class="term__line term__dim" id="termL1">  compiling excode-core v1.3.0 (aarch64-linux-android)</div>
+                <div class="term__line term__dim" id="termL2">  region allocator · 8 modules · bounded</div>
+                <div class="term__line term__ok" id="termL3">  ✓ excode-core</div>
+                <div class="term__line term__ok" id="termL4">  [✓] Ready in 0.18s</div>
+                <div class="term__line"><span class="term__prompt">$</span> <span class="term__caret"></span></div>
+              </div>
+              <div class="term__keys">
+                <span>Tab</span><span>Ctrl</span><span>Esc</span><span>←</span><span>↑</span><span>↓</span><span>→</span><span>{</span><span>}</span><span>(</span><span>)</span><span>|</span>
+              </div>
+              <div class="term__status"><span>shell</span><span>PID 4021 · ash</span><span>aarch64</span></div>
+            </section>
+
+            <div class="tagline" id="tagline">
+              <span>46 Agents</span><i></i><span>14 Providers</span><i></i><span>Pure Lyn Core</span>
+            </div>
+
+          </div><!-- /world -->
+
+          <div class="stage__vignette"></div>
+          <div class="stage__grain"></div>
+
+          <div class="stage__hud">
+            <img src="assets/exelyn/exelyn-logo.png" alt="">
+            <span class="hud-word">Exelyn Research</span>
+            <span class="hud-sep"></span>
+            <span class="hud-chapter" id="hudChapter"><b>01</b> · Origin</span>
+          </div>
+
+          <div class="stage__fade" id="stageFade"></div>
+        </div>
+
+        <div class="stage-poster" id="stagePoster">
+          <div class="stage-poster__inner">
+            <span class="stage-poster__glyph">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            </span>
+            <span class="stage-poster__title">EXCODE — Launch Film</span>
+            <span class="stage-poster__meta">60 s · 3:4 · 3 600 frames · press play</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="player__understage">
+        <div class="player__time">
+          <span class="time-now" id="timeNow">00:00.00</span>
+          <span class="time-sep">/</span>
+          <span class="time-total">01:00.00</span>
+          <span class="frame-count" id="frameCount">frame 0000 / 3600</span>
+        </div>
+        <div class="player__status" id="playStatus">paused</div>
+        <div class="player__hint">space play · ← → seek · 1–5 acts · F fullscreen</div>
+      </div>
+    </section>
+
+    <aside class="player__side">
+      <div class="side__block">
+        <div class="side__label">Chapters</div>
+        <div class="chapters" id="chapters">
+          <button class="chapter" data-chapter="0" data-t="0">
+            <span class="chapter__num">01</span>
+            <span class="chapter__body"><b>Origin</b><small>Exelyn Research</small></span>
+            <span class="chapter__time">00:00</span>
+          </button>
+          <button class="chapter" data-chapter="1" data-t="8">
+            <span class="chapter__num">02</span>
+            <span class="chapter__body"><b>Excode</b><small>46 agents · 14 providers</small></span>
+            <span class="chapter__time">00:08</span>
+          </button>
+          <button class="chapter" data-chapter="2" data-t="24">
+            <span class="chapter__num">03</span>
+            <span class="chapter__body"><b>Agent run</b><small>OpenCode · Lyn code</small></span>
+            <span class="chapter__time">00:24</span>
+          </button>
+          <button class="chapter" data-chapter="3" data-t="38">
+            <span class="chapter__num">04</span>
+            <span class="chapter__body"><b>Ecosystem</b><small>Lyn v1.3.0 · Exelyn Shell</small></span>
+            <span class="chapter__time">00:38</span>
+          </button>
+          <button class="chapter" data-chapter="4" data-t="52">
+            <span class="chapter__num">05</span>
+            <span class="chapter__body"><b>Architecture</b><small>Full overview</small></span>
+            <span class="chapter__time">00:52</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="side__block">
+        <div class="side__label">Audio</div>
+        <p class="side__note">
+          Every cue is synthesised live with the Web Audio API at its timeline
+          position. Rendering the film later uses the same cue sheet as a
+          synchronised 48&nbsp;kHz WAV track.
+        </p>
+        <button class="side__action" id="downloadWav">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+          Render SFX track (.wav)
+        </button>
+        <div class="side__hint" id="wavStatus">Offline render · 48 kHz · stereo</div>
+      </div>
+
+      <div class="side__block">
+        <div class="side__label">Timeline map</div>
+        <div class="map" id="map">
+          <div class="map__track">
+            <div class="map__seg" style="--a:#14cbb7;--w:13.33%">01</div>
+            <div class="map__seg" style="--a:#62a6ff;--w:26.66%">02</div>
+            <div class="map__seg" style="--a:#b675f1;--w:23.33%">03</div>
+            <div class="map__seg" style="--a:#f99902;--w:23.33%">04</div>
+            <div class="map__seg" style="--a:#ededed;--w:13.33%">05</div>
+          </div>
+          <div class="map__head" id="mapHead"></div>
+        </div>
+        <div class="side__hint">5 acts · 3 600 frames · deterministic render</div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="player__bar">
+    <button class="transport transport--play" id="btnPlay" aria-label="Play or pause">
+      <svg class="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+      <svg class="i-pause" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+    </button>
+
+    <div class="scrub" id="scrub">
+      <div class="scrub__track">
+        <div class="scrub__fill" id="scrubFill"></div>
+        <div class="scrub__ticks" id="scrubTicks"></div>
+      </div>
+      <input class="scrub__input" id="scrubInput" type="range" min="0" max="60" step="0.0166667" value="0" aria-label="Timeline">
+    </div>
+
+    <div class="transport-group">
+      <button class="transport transport--sm" id="btnBack" aria-label="Back one second">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 17 4 12l7-5"/><path d="M20 17l-7-5 7-5"/></svg>
+      </button>
+      <button class="transport transport--sm" id="btnFwd" aria-label="Forward one second">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m13 7 7 5-7 5"/><path d="m4 7 7 5-7 5"/></svg>
+      </button>
+    </div>
+
+    <button class="transport transport--toggle" id="btnAudio" aria-pressed="true">
+      <svg class="i-sound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+      <svg class="i-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></svg>
+      <span id="audioLabel">Audio on</span>
+    </button>
+
+    <div class="sfx" title="Live synthesised SFX level">
+      <span class="sfx__label">SFX</span>
+      <div class="sfx__bars" id="sfxBars"><i></i><i></i><i></i><i></i><i></i></div>
+      <span class="sfx__cue" id="cueLabel">idle</span>
+    </div>
+
+    <div class="meter" title="Preview frame rate">
+      <span id="fps">60</span><small>fps</small>
+    </div>
+  </footer>
+</div>
+
+<script src="js/audio.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
