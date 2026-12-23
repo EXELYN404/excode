@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
   push:
     branches: [main, "feat/**"]
-    paths:
-      - "android/**"
-      - "core/**"
-      - ".github/workflows/android.yml"
+    tags: ["v*-android"]
 
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -54,6 +54,45 @@ jobs:
         working-directory: android
         run: gradle --no-daemon assembleRelease
 
+      - name: Verify signature
+        working-directory: android
+        run: |
+          apk=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
+          case "$apk" in
+            *unsigned*) echo "::error::release package is unsigned; the signing key is missing"; exit 1 ;;
+          esac
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
+
+      - name: Verify package contents
+        working-directory: android
+        run: |
+          apk=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
+          python3 - "$apk" <<'PY'
+          import sys, zipfile
+
+          apk = sys.argv[1]
+          archive = zipfile.ZipFile(apk)
+          entries = archive.namelist()
+          # The browser preview and the development server are development
+          # surfaces; nothing from them belongs in the package.
+          blocked = ("assets/preview/", "assets/server/", "assets/core/", ".openhands/")
+          leaks = [name for name in entries if name.startswith(blocked)]
+          if leaks:
+              sys.exit(f"development sources inside the package: {leaks[:5]}")
+
+          markers = (b"12001", b"excode-workspace", b"excode-test", b".openhands")
+          hits = []
+          for name in entries:
+              if not name.endswith((".dex", ".xml", ".arsc", ".json", ".js", ".txt")):
+                  continue
+              blob = archive.read(name)
+              hits += [(name, marker.decode()) for marker in markers if marker in blob]
+          if hits:
+              sys.exit(f"development markers inside the package: {hits[:5]}")
+
+          print(f"{len(entries)} entries, no development sources or markers")
+          PY
+
       - name: Report artefact
         working-directory: android
         run: |
@@ -73,3 +112,22 @@ jobs:
           name: excode-android-apk
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - name: Publish release asset
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          apk=$(find android/app/build/outputs/apk/release -name "*.apk" | head -1)
+          version="${GITHUB_REF_NAME#v}"
+          version="${version%-android}"
+          asset="excode-${version}-arm64-v8a.apk"
+          cp "$apk" "$RUNNER_TEMP/$asset"
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/$asset" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/$asset" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "EXCODE ${version} — Android" \
+              --notes "Signed Android package, arm64-v8a, Android 8.0 and later."
+          fi

@@ -6,7 +6,7 @@
 
 **A local-first code workspace for Android, built on the Lyn core engine.**
 
-[![Version](https://img.shields.io/badge/version-1.1.0-ededed?style=flat-square)](./RELEASE_NOTES.md)
+[![Version](https://img.shields.io/badge/version-1.1.1-ededed?style=flat-square)](./RELEASE_NOTES.md)
 [![Core](https://img.shields.io/badge/core-Lyn%201.3-1f6feb?style=flat-square)](./core/lyn)
 [![Platform](https://img.shields.io/badge/platform-Android%208%2B-3ddc84?style=flat-square)](./android)
 [![UI](https://img.shields.io/badge/ui-Jetpack%20Compose-4285f4?style=flat-square)](./android/app/src/main/java/com/exelyn/excode/ui)
@@ -14,7 +14,7 @@
 [![CI](https://img.shields.io/badge/ci-GitHub%20Actions-2088ff?style=flat-square)](./.github/workflows/android.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-6e7681?style=flat-square)](./LICENSE)
 
-[Preview](./preview) · [Architecture](#architecture) · [Build](#build) · [Custom agents](#adding-a-custom-agent) · [Releases](https://github.com/EXELYN404/excode/releases)
+[Preview](./preview) · [Architecture](#architecture) · [Install](#install) · [Build](#build) · [Custom agents](#adding-a-custom-agent) · [Releases](https://github.com/EXELYN404/excode/releases)
 
 </div>
 
@@ -215,6 +215,15 @@ excode/
 └── .github/workflows/android.yml   CI build and signing
 ```
 
+## Install
+
+The signed package is published on the [releases page](https://github.com/EXELYN404/excode/releases):
+
+```bash
+curl -LO https://github.com/EXELYN404/excode/releases/download/v1.1.1-android/excode-1.1.1-arm64-v8a.apk
+adb install -r excode-1.1.1-arm64-v8a.apk
+```
+
 ## Build
 
 The APK is built by CI, which is also where the release key lives.
@@ -224,6 +233,17 @@ gh workflow run android.yml --ref main
 gh run watch
 gh run download --name excode-android-apk
 ```
+
+A tag that ends in `-android` builds the package, attaches it to that release
+and leaves the desktop workflow untouched:
+
+```bash
+git tag v1.1.1-android && git push origin v1.1.1-android
+```
+
+Before publishing, the workflow inspects the package: development sources
+(`preview/`, `server/`, `core/`) and development markers must not appear inside
+the APK, and the step fails when either is found.
 
 A local build needs JDK 17 and the Android SDK with `platforms;android-35` and
 `build-tools;35.0.0`:
