@@ -98,6 +98,7 @@ jobs:
           if engine not in entries:
               sys.exit("core engine missing from the package")
           blob = archive.read(engine)
+          engine_bytes = len(blob)
           if blob[:4] != b"\x7fELF":
               sys.exit("core engine is not an ELF image")
           e_type = int.from_bytes(blob[16:18], "little")
@@ -117,7 +118,7 @@ jobs:
           if hits:
               sys.exit(f"development markers inside the package: {hits[:5]}")
 
-          print(f"{len(entries)} entries, engine {len(blob)} bytes static arm64, no development sources or markers")
+          print(f"{len(entries)} entries, engine {engine_bytes} bytes static arm64, no development sources or markers")
           PY
 
       - name: Report artefact
