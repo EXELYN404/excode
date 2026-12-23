@@ -172,7 +172,6 @@ const TEMPLATES = [
   { id: "opencode", name: "OpenCode", desc: "1-click · local CLI", cmd: "opencode" },
   { id: "claude", name: "Claude Code", desc: "1-click · local CLI", cmd: "claude" },
   { id: "gemini", name: "Gemini CLI", desc: "1-click · local CLI", cmd: "gemini" },
-  { id: "custom", name: "Custom Agent", desc: "Any CLI or endpoint", cmd: null },
 ];
 
 function renderTemplates() {
@@ -297,7 +296,6 @@ const PROVIDERS = [
   { id: "ollama", label: "Ollama", icon: "ollama.svg", light: true, group: "local", keyLabel: "Base URL", keyPlaceholder: "http://localhost:11434", models: [], customModels: true },
   { id: "lmstudio", label: "LM Studio", icon: "lmstudio.svg", light: true, group: "local", keyLabel: "Base URL", keyPlaceholder: "http://localhost:1234", models: [], customModels: true },
   { id: "vllm", label: "vLLM", icon: "vllm-color.svg", group: "local", keyLabel: "Base URL", keyPlaceholder: "http://localhost:8000", models: [], customModels: true },
-  { id: "custom", label: "Custom Endpoint", icon: null, glyph: "i-terminal", group: "api", keyLabel: "API Key", keyPlaceholder: "sk-...", models: [], customModels: true, customEndpoint: true },
 ];
 
 const providerSearch = $("#provider-search");
@@ -605,7 +603,6 @@ function providerInlineConfig(provider) {
 }
 
 const AGENTS = [
-  { id: "exelyn", name: "Exelyn Agent", meta: "built-in · zero setup", icon: "i-terminal", brand: "exelyn", type: "engine", binary: "exelyn", transport: "acp", sub: "Exelyn engine · ACP over stdio, NDJSON headless, remote server" },
   { id: "nvidia", brand: "nvidia", name: "NVIDIA NIM", meta: "REST / SSE · integrate.api.nvidia.com", icon: "i-sparkle", type: "api", endpoint: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.3-70b-instruct", key: "", sub: "OpenAI-compatible chat completions hosted by NVIDIA NIM" },
   { id: "openrouter", brand: "openrouter", name: "OpenRouter", meta: "REST / SSE · any routed model", icon: "i-globe", type: "api", endpoint: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4.6", key: "", sub: "OpenAI-compatible gateway · one key for many models" },
   { id: "groq", brand: "groq", name: "Groq", meta: "REST / SSE · low latency", icon: "i-globe", type: "api", endpoint: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", key: "", sub: "OpenAI-compatible endpoint served by Groq" },
@@ -614,12 +611,10 @@ const AGENTS = [
   { id: "mistral", brand: "mistral", name: "Mistral", meta: "REST / SSE · large and small", icon: "i-globe", type: "api", endpoint: "https://api.mistral.ai/v1", model: "mistral-large-latest", key: "", sub: "OpenAI-compatible endpoint served by Mistral" },
   { id: "xai", brand: "xai", name: "xAI", meta: "REST / SSE · grok", icon: "i-globe", type: "api", endpoint: "https://api.x.ai/v1", model: "grok-3-mini", key: "", sub: "OpenAI-compatible endpoint served by xAI" },
   { id: "ollama", brand: "ollama", name: "Ollama (local)", meta: "REST / SSE · 127.0.0.1:11434", icon: "i-cpu", type: "api", endpoint: "http://127.0.0.1:11434/v1", model: "llama3.2", key: "", keyless: true, sub: "Local OpenAI-compatible server, no key required" },
-  { id: "custom-api", name: "Custom endpoint", meta: "any OpenAI-compatible URL", icon: "i-globe", type: "api", endpoint: "", model: "", key: "", sub: "Point Excode at any OpenAI-compatible base URL" },
   { id: "opencode", name: "OpenCode", meta: "local CLI · exelyn shell", icon: "i-terminal", brand: "opencode", type: "cli", binary: "opencode", sub: "Open source CLI agent · runs inside Exelyn Shell" },
   { id: "claude", name: "Claude Code", meta: "local CLI · exelyn shell", icon: "i-terminal", brand: "claude", type: "cli", binary: "claude", sub: "Anthropic CLI agent · runs inside Exelyn Shell" },
   { id: "gemini", name: "Gemini CLI", meta: "local CLI · exelyn shell", icon: "i-terminal", brand: "gemini", type: "cli", binary: "gemini", sub: "Google CLI agent · runs inside Exelyn Shell" },
   { id: "socket", name: "Local socket agent", meta: "HTTP / Unix socket · 127.0.0.1", icon: "i-cpu", type: "socket", socket: "/run/excode/agent.sock", sub: "Local socket · HTTP over a Unix domain socket" },
-  { id: "custom", name: "Custom CLI binary", meta: "any binary on PATH", icon: "i-terminal", type: "cli", binary: "my-agent", sub: "Custom CLI · any binary resolvable on PATH" },
 ];
 
 function pickRow(item, selected, onSelect) {
@@ -660,6 +655,7 @@ function acpLogo(size) {
   const img = el("img", "acp-mark");
   img.src = src;
   img.alt = "";
+  if (!/\.svg(\?|$)/i.test(src)) img.classList.add("mark-color");
   img.style.cssText = `width:${size}px;height:${size}px`;
   return img;
 }

@@ -422,7 +422,7 @@
         <div>
           <div class="eyebrow"><span class="eyebrow-dot"></span>UNIVERSAL AGENT</div>
           <h2 class="sheet-title">Choose an agent</h2>
-          <p class="sheet-sub">Connect an ACP agent in one tap, or wire a custom transport.</p>
+          <p class="sheet-sub">The bundled engine runs as-is. Any ACP agent or OpenAI-compatible provider can join it.</p>
         </div>
         <button class="headbtn" type="button" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-x"/></svg></button>
       </div>
@@ -431,14 +431,15 @@
           <div class="acp-status" id="acp-status"></div>
           <div class="acp-models" id="acp-models" hidden></div>
         </div>
+        <div class="picklist" id="engine-list"></div>
         <div class="seg" id="agent-tabs" role="tablist">
           <button type="button" class="seg-btn is-on" data-tab="acp" role="tab" aria-selected="true">Agents</button>
-          <button type="button" class="seg-btn" data-tab="custom" role="tab" aria-selected="false">Custom</button>
+          <button type="button" class="seg-btn" data-tab="providers" role="tab" aria-selected="false">Providers</button>
         </div>
         <div id="pane-acp" role="tabpanel">
           <div class="picklist" id="acp-list"></div>
         </div>
-        <div id="pane-custom" role="tabpanel" hidden>
+        <div id="pane-providers" role="tabpanel" hidden>
           <input class="sheetsearch" id="agent-search" type="search" placeholder="Search providers" autocomplete="off">
           <div class="picklist" id="agent-list"></div>
         </div>

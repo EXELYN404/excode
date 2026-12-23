@@ -49,6 +49,37 @@ def platform_tag() -> str:
     return f"linux-{arch}"
 
 
+# The Exelyn engine ships with Exelyn Userspace, so it is not downloaded from the
+# catalog: it is resolved from the environment or PATH and listed ahead of every
+# remote agent.
+BUNDLED_ENGINE = {
+    "id": "exelyn",
+    "name": "Exelyn Agent",
+    "version": "engine",
+    "description": "Bundled engine · no setup",
+    "license": "MIT",
+    "repository": "https://github.com/EXELYN404/exelyn-babu",
+    "bundled": True,
+    "supported": True,
+}
+
+
+def resolve_engine() -> dict | None:
+    """Locate the bundled engine: an ACP binary, or the CLI with its acp verb."""
+    override = os.environ.get("EXELYN_ACP_BIN") or os.environ.get("EXELYN_BIN")
+    candidates = [override] if override else []
+    candidates += [shutil.which("exelyn-acp"), shutil.which("exelyn")]
+    for candidate in candidates:
+        if not candidate:
+            continue
+        path = Path(candidate).expanduser()
+        if not path.is_file():
+            continue
+        args = [] if path.name.startswith("exelyn-acp") else ["acp"]
+        return {"cmd": str(path), "args": args, "version": "bundled", "kind": "bundled"}
+    return None
+
+
 def _read_json(path: Path, fallback):
     try:
         return json.loads(path.read_text())
@@ -189,9 +220,20 @@ def public_entry(entry: dict) -> dict:
     }
 
 
+def entry_for(agent_id: str) -> dict:
+    """Bundled engine first; otherwise the remote catalog entry."""
+    if agent_id == BUNDLED_ENGINE["id"]:
+        return BUNDLED_ENGINE
+    return next((a for a in load_registry().get("agents", []) if a.get("id") == agent_id), {})
+
+
 def catalog() -> list[dict]:
     data = load_registry()
-    return [public_entry(entry) for entry in data.get("agents", [])]
+    engine = dict(BUNDLED_ENGINE)
+    engine["installed"] = resolve_engine() is not None
+    if not engine["installed"]:
+        engine["description"] = "Engine binary not found"
+    return [engine, *[public_entry(entry) for entry in data.get("agents", [])]]
 
 
 def _download(url: str, target: Path, expected: str | None) -> None:
@@ -210,6 +252,14 @@ def _download(url: str, target: Path, expected: str | None) -> None:
 
 
 def install(agent_id: str) -> dict:
+    if agent_id == BUNDLED_ENGINE["id"]:
+        found = resolve_engine()
+        if not found:
+            raise ValueError("Exelyn engine not found. Set EXELYN_BIN or install Exelyn Userspace.")
+        saved = installed()
+        saved[agent_id] = found
+        _write_json(STATE_FILE, saved)
+        return found
     data = load_registry()
     entry = next((a for a in data.get("agents", []) if a.get("id") == agent_id), None)
     if not entry:
@@ -759,6 +809,10 @@ class Manager:
     def prepare(self, agent_id: str, cwd: Path) -> dict:
         """Start the agent and read its capabilities without opening a session."""
         state = installed().get(agent_id)
+        if not state and agent_id == BUNDLED_ENGINE["id"]:
+            state = resolve_engine()
+            if not state:
+                raise ValueError("Exelyn engine not found. Set EXELYN_BIN or install Exelyn Userspace.")
         if not state:
             raise ValueError("agent is not installed")
         ensure_policy(agent_id)
@@ -767,7 +821,7 @@ class Manager:
             if not (session and session.agent.get("id") == agent_id and not session._closed):
                 if session:
                     session.close()
-                entry = next((a for a in load_registry().get("agents", []) if a["id"] == agent_id), {})
+                entry = entry_for(agent_id)
                 session = Session({
                     "id": agent_id,
                     "name": entry.get("name", agent_id),
@@ -797,10 +851,14 @@ class Manager:
     def verify(self, agent_id: str, cwd: Path) -> dict:
         """Prove the agent can answer: a throwaway process runs one tiny prompt."""
         state = installed().get(agent_id)
+        if not state and agent_id == BUNDLED_ENGINE["id"]:
+            state = resolve_engine()
+            if not state:
+                raise ValueError("Exelyn engine not found. Set EXELYN_BIN or install Exelyn Userspace.")
         if not state:
             raise ValueError("agent is not installed")
         ensure_policy(agent_id)
-        entry = next((a for a in load_registry().get("agents", []) if a["id"] == agent_id), {})
+        entry = entry_for(agent_id)
         probe = Session({
             "id": agent_id,
             "name": entry.get("name", agent_id),

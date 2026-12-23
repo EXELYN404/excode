@@ -189,14 +189,74 @@
     return row;
   }
 
+  const ENGINE_MARK = "assets/excode/app-icon.png";
+
+  /* The bundled engine is the one agent a user never has to install, sign into
+   * or configure, so it sits above the tabs on its own. */
+  function engineRow(agent) {
+    const row = node("button", "acp-row is-engine");
+    row.type = "button";
+    row.dataset.id = agent.id;
+
+    const plate = node("span", "acp-mark is-engine-mark");
+    const img = document.createElement("img");
+    img.src = ENGINE_MARK;
+    img.alt = "";
+    plate.append(img);
+    row.append(plate);
+
+    row.title = "Exelyn Babu speaks ACP over stdio; it runs inside Exelyn Userspace.";
+    const text = node("span", "acp-text");
+    const head = node("span", "acp-title");
+    head.append(node("span", "acp-name", "EXELYN AGENT"));
+    if (!agent.installed) head.append(badge("not installed"));
+    text.append(head);
+    text.append(node("span", "acp-desc", agent.description || "Bundled engine · one tap"));
+    row.append(text);
+
+    const connected = state.active && state.active.id === agent.id;
+    const action = node("button", `acp-btn${connected ? " is-ghost" : " is-primary"}`);
+    action.type = "button";
+    action.textContent = connected ? "Disconnect" : agent.installed ? "Connect" : "Locate";
+    row.append(action);
+
+    const run = async () => {
+      if (connected) {
+        disconnect();
+        return;
+      }
+      if (!agent.installed) {
+        toast("Exelyn engine not found on this device. Install Exelyn Userspace or set EXELYN_BIN.", true);
+        return;
+      }
+      action.textContent = "Connecting…";
+      action.disabled = true;
+      await connectAgent({ ...agent, icon: ENGINE_MARK });
+      paintRegistry(document.querySelector("#acp-list"));
+      action.disabled = false;
+    };
+    action.addEventListener("click", (event) => {
+      event.stopPropagation();
+      run();
+    });
+    row.addEventListener("click", run);
+    return row;
+  }
+
   function paintRegistry(host) {
     if (!host) return;
     host.replaceChildren();
-    const supported = state.agents.filter((agent) => agent.supported);
-    const unsupported = state.agents.filter((agent) => !agent.supported);
+    const supported = state.agents.filter((agent) => agent.supported && !agent.bundled);
+    const unsupported = state.agents.filter((agent) => !agent.supported && !agent.bundled);
     supported.forEach((agent) => host.append(rowFor(agent)));
     if (unsupported.length) {
       host.append(node("div", "acp-note", `${unsupported.length} agents publish no build for this platform.`));
+    }
+    const engineHost = document.querySelector("#engine-list");
+    if (engineHost) {
+      engineHost.replaceChildren();
+      const engine = state.agents.find((agent) => agent.bundled);
+      if (engine) engineHost.append(engineRow(engine));
     }
   }
 
@@ -381,6 +441,12 @@
     window.Excode?.paintAttachState?.();
   }
 
+  /* Bundled marks are full-colour artwork; catalog marks are monochrome SVG
+   * that the sheet tints to white. */
+  function isRaster(src) {
+    return /\.(png|webp|jpe?g)(\?|$)/i.test(String(src || ""));
+  }
+
   function announce(session) {
     const thread = document.querySelector("#thread");
     if (!thread) return;
@@ -390,6 +456,7 @@
       const logo = node("img", "msg-logo");
       logo.src = state.active.icon;
       logo.alt = "";
+      if (isRaster(state.active.icon)) logo.classList.add("mark-color");
       label.append(logo);
     }
     label.append(document.createTextNode(state.active.name));
@@ -765,8 +832,11 @@
     }
     const inner = entry.content || entry;
     if (inner && inner.type === "text" && inner.text) {
-      const pre = node("pre", "act-pre");
-      pre.textContent = String(inner.text).slice(0, 4000);
+      const text = String(inner.text).slice(0, 4000);
+      const pre = node("pre", "act-pre code-pre");
+      const lang = window.ExcodeThread?.guessLang?.(text) || "";
+      if (window.ExcodeThread && lang) pre.append(window.ExcodeThread.highlight(text, lang));
+      else pre.textContent = text;
       return pre;
     }
     return null;
@@ -961,7 +1031,7 @@
         item.setAttribute("aria-selected", String(on));
       });
       document.querySelector("#pane-acp").hidden = name !== "acp";
-      document.querySelector("#pane-custom").hidden = name !== "custom";
+      document.querySelector("#pane-providers").hidden = name !== "providers";
     });
   }
 
@@ -987,18 +1057,23 @@
     wireSetup();
     paintStatus();
     try {
+      await loadRegistry(false);
       const snapshot = await get(API.state);
       state.seq = snapshot.seq || 0;
       state.installed = snapshot.installed || {};
       if (snapshot.active) {
-        state.active = { id: snapshot.agent || "agent", name: snapshot.agent || "Agent" };
+        const engine = (state.agents || []).find((item) => item.bundled && item.id === snapshot.agentId);
+        state.active = {
+          id: snapshot.agentId || snapshot.agent || "agent",
+          name: snapshot.agent || "Agent",
+          icon: engine ? ENGINE_MARK : "",
+        };
         const modelOption = (snapshot.configOptions || []).find((option) => option.id === "model");
         state.models = (modelOption && modelOption.options) || [];
         state.model = (modelOption && modelOption.currentValue) || "";
         paintStatus();
         paintModelPicker();
       }
-      await loadRegistry(false);
       paintRegistry(host);
     } catch (err) {
       host.replaceChildren(node("div", "acp-note", `Registry unavailable: ${err.message}`));

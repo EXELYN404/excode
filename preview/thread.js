@@ -31,9 +31,22 @@
       meta: /^(self|cls|print|len|range|open|super)$/,
     },
     sh: {
-      kw: /^(if|then|else|elif|fi|for|while|do|done|case|esac|function|return|export|local|source|set|unset|read|echo|cd|exit)$/,
+      kw: /^(if|then|else|elif|fi|for|while|do|done|case|esac|function|return|export|local|source|set|unset|read|exit)$/,
       type: /^-{1,2}[a-zA-Z][\w-]*$/,
       meta: /^(\$\(|\$\{|\$[A-Za-z_])/,
+    },
+    sql: {
+      kw: /^(select|from|where|group|order|by|having|limit|offset|join|left|right|inner|outer|full|on|as|and|or|not|null|insert|into|values|update|set|delete|create|table|index|drop|alter|add|column|distinct|case|when|then|else|end|union|all|primary|key|foreign|references|default|asc|desc|conflict|do|nothing|returning)$/i,
+      type: /^(int|integer|bigint|text|varchar|char|boolean|bool|timestamp|date|numeric|serial|uuid|json|jsonb)$/i,
+      meta: /^(count|sum|avg|min|max|coalesce|now|lower|upper)$/i,
+    },
+    yaml: {
+      kw: /^(true|false|null|yes|no|on|off)$/i,
+      meta: /^(&|\*|!)/,
+    },
+    toml: {
+      kw: /^(true|false)$/,
+      type: /^\d{4}-\d{2}-\d{2}/,
     },
   };
 
@@ -41,6 +54,8 @@
     lyn: "lyn", javascript: "js", js: "js", jsx: "js", ts: "js", typescript: "js", tsx: "js",
     json: "json", jsonc: "json", python: "py", py: "py", sh: "sh", bash: "sh", shell: "sh",
     zsh: "sh", console: "sh", html: "html", css: "css", diff: "diff", patch: "diff",
+    sql: "sql", postgres: "sql", postgresql: "sql", sqlite: "sql", mysql: "sql",
+    yaml: "yaml", yml: "yaml", toml: "toml", ini: "toml",
   };
 
   function tokenize(code, lang) {
@@ -69,7 +84,11 @@
         continue;
       }
 
-      if ((m = /^\/\/[^\n]*/.exec(rest)) || ((lang === "sh") && (m = /^#[^\n]*/.exec(rest))) || ((lang === "py") && (m = /^#[^\n]*/.exec(rest)))) {
+      const hashStyle = /^(sh|py|yaml|toml|sql)$/.test(lang);
+      const comment = /^\/\/[^\n]*/.exec(rest)
+        || (hashStyle ? /^#[^\n]*/.exec(rest) : null)
+        || (lang === "sql" ? /^--[^\n]*/.exec(rest) : null);
+      if ((m = comment)) {
         push(m[0], "t-com");
         i += m[0].length;
         continue;
@@ -81,13 +100,16 @@
         i += m[0].length;
         continue;
       }
+      if (lang === "yaml" && (m = /^[ \t]*[\w.\/-]+(?=\s*:)/.exec(rest))) { push(m[0], "t-key"); i += m[0].length; continue; }
       if ((m = /^\d[\w.]*(\.\d+)?/.exec(rest))) { push(m[0], "t-num"); i += m[0].length; continue; }
       if ((m = /^[A-Za-z_$][\w$]*/.exec(rest))) {
         const word = m[0];
         let cls = "";
+        const atCommand = lang === "sh" && /(^|[\n;|&(])\s*$/.test(code.slice(0, i));
         if (nh && nh.kw && nh.kw.test(word)) cls = "t-kw";
         else if (nh && nh.type && nh.type.test(word)) cls = "t-type";
         else if (nh && nh.meta && nh.meta.test(word)) cls = "t-meta";
+        else if (atCommand) cls = "t-fn";
         else if (code[i + word.length] === "(") cls = "t-fn";
         push(word, cls);
         i += word.length;
@@ -103,6 +125,23 @@
       i += 1;
     }
     return out;
+  }
+
+  /* A fence without a language still deserves colour. These probes are ordered
+   * from most to least specific so a Python file is never read as shell. */
+  function guessLang(code) {
+    const text = String(code || "");
+    if (!text.trim()) return "";
+    if (/^\s*\{\s*"/m.test(text) && /"\s*:/.test(text)) return "json";
+    if (/<(!doctype|html|div|span|head|body|script|style)\b/i.test(text)) return "html";
+    if (/^\s*(def|class)\s+\w+|^\s*(import|from)\s+[\w.]+(\s+import)?\s*$/m.test(text)) return "py";
+    if (/\bfn\s+\w+\s*\(|\blet\s+mut\b|\bimport\s+\w+::|\bmatch\s+\w+\s*\{/.test(text)) return "lyn";
+    if (/\b(const|let|var|function)\s+\w+|=>|\bconsole\./.test(text)) return "js";
+    if (/^\s*(select|insert into|update|delete from|create table|alter table)\b/im.test(text)) return "sql";
+    if (/^\s*[\w.-]+\s*:\s*\S/m.test(text) && !/[{};]/.test(text)) return "yaml";
+    if (/^\s*(#!\/|\$\s)/m.test(text) || /\b(echo|chmod|mkdir|grep|sed|awk|cat|ls)\b/.test(text)) return "sh";
+    if (/[.#]?[\w-]+\s*\{[^}]*;[^}]*\}/.test(text)) return "css";
+    return "";
   }
 
   function highlight(code, rawLang) {
@@ -200,14 +239,16 @@
   }
 
   function codeBlock(code, lang, file) {
+    const body = code.replace(/\n$/, "");
+    const resolved = lang || guessLang(body);
     const wrap = el("div", "code-block");
     const head = el("div", "code-head");
-    head.append(el("span", "code-lang", (lang || "text").toLowerCase()));
+    head.append(el("span", "code-lang", (resolved || "text").toLowerCase()));
     if (file) head.append(el("span", "code-path", file));
     head.append(copyButton(code));
     const pre = el("pre", "code-pre");
     const codeEl = el("code", "code-body");
-    codeEl.append(highlight(code.replace(/\n$/, ""), lang));
+    codeEl.append(highlight(body, resolved));
     pre.append(codeEl);
     wrap.append(head, pre);
     return wrap;
@@ -537,5 +578,6 @@
     adopt,
     active,
     el,
+    guessLang,
   };
 })();

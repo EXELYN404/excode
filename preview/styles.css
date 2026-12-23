@@ -457,6 +457,20 @@ svg { display: block; }
 .tok-attribute { color: var(--syntax-attribute); }
 .tok-plain { color: var(--syntax-variable); }
 
+/* Code blocks in the thread use their own, slightly muted palette: colour that
+ * reads at 11px on a near-black card without turning the block into a rainbow. */
+.code-pre .t-com { color: #6d737d; font-style: italic; }
+.code-pre .t-kw { color: #f085ad; }
+.code-pre .t-str { color: #7ccf8a; }
+.code-pre .t-num { color: #85b4ff; }
+.code-pre .t-fn { color: #bf9bf7; }
+.code-pre .t-type { color: #7fb6ff; }
+.code-pre .t-meta { color: #d6a3f0; }
+.code-pre .t-op { color: #d78bb4; }
+.code-pre .t-punc { color: #8a8f98; }
+.code-pre .t-key { color: #9dc0ff; }
+.code-pre .t-plain { color: #d7dae0; }
+
 /* Completion popup — mirrors .cm-tooltip-autocomplete */
 
 .code-empty {
@@ -2336,6 +2350,29 @@ button.statusitem:active { background: var(--bg-hover); }
   color: inherit; text-align: left; cursor: pointer;
 }
 .acp-row + .acp-row { margin-top: 8px; }
+
+.acp-row.is-engine {
+  border-color: #33404c;
+  background: linear-gradient(180deg, #12171d 0%, #0a0d10 100%);
+  padding: 13px 13px;
+}
+.acp-row.is-engine .acp-name { letter-spacing: .04em; font-size: 13.5px; white-space: nowrap; }
+.acp-row.is-engine .acp-title { flex-wrap: nowrap; }
+.acp-row.is-engine .acp-badge {
+  flex: none; white-space: nowrap;
+  border-color: #2c4a3a; background: #101d16; color: #7ed6a1;
+}
+.acp-row.is-engine .acp-desc {
+  color: #8d949d;
+  -webkit-line-clamp: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.acp-row.is-engine .acp-btn.is-ghost { border-color: #2b3742; }
+.acp-mark.is-engine-mark {
+  width: 30px; height: 30px; border-radius: 9px; overflow: hidden;
+  border: 1px solid #2b3742; background: #05070a; display: grid; place-items: center;
+  filter: none; opacity: 1;
+}
+.acp-mark.is-engine-mark img { width: 100%; height: 100%; object-fit: cover; display: block; filter: none; opacity: 1; }
 .acp-row:disabled { opacity: .55; cursor: progress; }
 .acp-row:active { background: var(--bg-selection); }
 .acp-icon { width: 26px; height: 26px; border-radius: 7px; flex: none; object-fit: contain; background: #111; }
@@ -2946,3 +2983,7 @@ button.statusitem:active { background: var(--bg-hover); }
 .review .diff-pre { max-height: 260px; }
 
 .tree-row.is-loading { opacity: .55; }
+
+/* Colour artwork keeps its own palette; only monochrome SVG marks are tinted. */
+.msg-logo.mark-color { filter: none; opacity: 1; border-radius: 3px; }
+.acp-mark.mark-color { filter: none; opacity: 1; border-radius: 4px; }

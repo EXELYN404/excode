@@ -314,7 +314,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(body)
+        self.write_chunk(body)
+
+    def write_chunk(self, body: bytes) -> bool:
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+            return False
+        return True
 
     def read_json(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
@@ -471,6 +479,7 @@ class Handler(BaseHTTPRequestHandler):
                     "installed": acp.installed(),
                     "active": bool(session and session.session_id),
                     "agent": session.agent.get("name") if session else None,
+                    "agentId": session.agent.get("id") if session else None,
                     "sessionId": session.session_id if session else None,
                     "configOptions": session.config_options if session else [],
                     "seq": len(session.events) if session else 0,
